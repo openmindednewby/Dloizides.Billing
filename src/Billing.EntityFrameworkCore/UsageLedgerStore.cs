@@ -29,21 +29,34 @@ public sealed class UsageLedgerStore : IUsageRecorder
     }
 
     /// <inheritdoc/>
-    public async Task<bool> RecordSeatChangeAsync(SeatChange change, CancellationToken cancellationToken)
-    {
-        var dayStart = change.AtUtc.Date;
-        var dayEnd = dayStart.AddDays(1);
-        var exists = await _context.SeatChanges.AnyAsync(
-            row => row.AccountId == change.AccountId && row.SeatId == change.SeatId && row.Kind == change.Kind
-                && row.AtUtc >= dayStart && row.AtUtc < dayEnd,
+    public Task<bool> RecordSeatChangeAsync(SeatChange change, CancellationToken cancellationToken) =>
+        _context.Database.CreateExecutionStrategy().ExecuteAsync(
+            change,
+            (_, pending, token) => AppendUnlessLatestKindAsync(pending, token),
+            verifySucceeded: null,
             cancellationToken);
-        if (exists)
+
+    private async Task<bool> AppendUnlessLatestKindAsync(SeatChange change, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        var seatLockKey = $"{change.AccountId:N}:{change.SeatId}";
+        await _context.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({seatLockKey}, 0))",
+            cancellationToken);
+        var latestKind = await _context.SeatChanges
+            .Where(row => row.AccountId == change.AccountId && row.SeatId == change.SeatId)
+            .OrderByDescending(row => row.AtUtc)
+            .ThenByDescending(row => row.Id)
+            .Select(row => (SeatChangeKind?)row.Kind)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latestKind == change.Kind)
         {
             return false;
         }
 
         _context.SeatChanges.Add(change);
         await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 }

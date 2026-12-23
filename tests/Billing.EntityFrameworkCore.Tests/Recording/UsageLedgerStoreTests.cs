@@ -6,9 +6,10 @@ namespace Billing.EntityFrameworkCore.Tests.Recording;
 [Collection(PostgresCollection.Name)]
 public sealed class UsageLedgerStoreTests
 {
-    private static readonly DateTime FirstAtUtc = new(2027, 1, 4, 9, 30, 0, DateTimeKind.Utc);
-    private static readonly DateTime SameDayLaterUtc = new(2027, 1, 4, 18, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime NextDayUtc = new(2027, 1, 5, 9, 0, 0, DateTimeKind.Utc);
+    private const int ConcurrentCalls = 8;
+    private static readonly DateTime OpenedUtc = new(2027, 1, 4, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime ClosedUtc = new(2027, 1, 4, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime ReopenedUtc = new(2027, 1, 4, 15, 0, 0, DateTimeKind.Utc);
 
     private readonly PostgresFixture _postgres;
 
@@ -31,23 +32,47 @@ public sealed class UsageLedgerStoreTests
     }
 
     [Fact]
-    public async Task RecordSeatChangeAsync_WhenSameKindTwiceOnOneUtcDay_WritesOneRowPerDay()
+    public async Task RecordSeatChangeAsync_WithOpenCloseOpenOnOneDay_KeepsThreeRows()
     {
         var accountId = await SeedAccountAsync();
-        await RecordSeatAsync(Seat(accountId, FirstAtUtc));
-        await RecordSeatAsync(Seat(accountId, NextDayUtc));
+        await RecordSeatAsync(Seat(accountId, SeatChangeKind.Open, OpenedUtc));
+        await RecordSeatAsync(Seat(accountId, SeatChangeKind.Close, ClosedUtc));
 
-        var sameDay = await RecordSeatAsync(Seat(accountId, SameDayLaterUtc));
+        var reopened = await RecordSeatAsync(Seat(accountId, SeatChangeKind.Open, ReopenedUtc));
 
-        Assert.False(sameDay);
-        Assert.Equal(2, await CountAsync(context => context.SeatChanges.CountAsync(row => row.AccountId == accountId)));
+        Assert.True(reopened);
+        Assert.Equal(3, await CountSeatRowsAsync(accountId));
+    }
+
+    [Fact]
+    public async Task RecordSeatChangeAsync_WhenSameOpenRecordedTwice_KeepsOneRow()
+    {
+        var accountId = await SeedAccountAsync();
+        await RecordSeatAsync(Seat(accountId, SeatChangeKind.Open, OpenedUtc));
+
+        var second = await RecordSeatAsync(Seat(accountId, SeatChangeKind.Open, ReopenedUtc));
+
+        Assert.False(second);
+        Assert.Equal(1, await CountSeatRowsAsync(accountId));
+    }
+
+    [Fact]
+    public async Task RecordSeatChangeAsync_WhenDuplicateOpensRunConcurrently_KeepsOneRow()
+    {
+        var accountId = await SeedAccountAsync();
+
+        var written = await Task.WhenAll(Enumerable.Range(0, ConcurrentCalls)
+            .Select(_ => Task.Run(() => RecordSeatAsync(Seat(accountId, SeatChangeKind.Open, OpenedUtc)))));
+
+        Assert.Single(written, wasWritten => wasWritten);
+        Assert.Equal(1, await CountSeatRowsAsync(accountId));
     }
 
     private static UsageEvent Usage(Guid accountId, ChargeCode code, string subjectId) =>
-        new() { AccountId = accountId, Code = code, SubjectId = subjectId, Actor = new Actor("courier-1", accountId), Channel = "app", OccurredAtUtc = FirstAtUtc, UnitPriceInForce = 2.50m };
+        new() { AccountId = accountId, Code = code, SubjectId = subjectId, Actor = new Actor("courier-1", accountId), Channel = "app", OccurredAtUtc = OpenedUtc, UnitPriceInForce = 2.50m };
 
-    private static SeatChange Seat(Guid accountId, DateTime atUtc) =>
-        new() { AccountId = accountId, SeatId = "depot-seat-1", Kind = SeatChangeKind.Open, AtUtc = atUtc, Actor = new Actor("system", accountId) };
+    private static SeatChange Seat(Guid accountId, SeatChangeKind kind, DateTime atUtc) =>
+        new() { AccountId = accountId, SeatId = "depot-seat-1", Kind = kind, AtUtc = atUtc, Actor = new Actor("system", accountId) };
 
     private async Task<bool> RecordUsageAsync(UsageEvent usage)
     {
@@ -60,6 +85,9 @@ public sealed class UsageLedgerStoreTests
         await using var context = _postgres.CreateContext();
         return await new UsageLedgerStore(context).RecordSeatChangeAsync(change, CancellationToken.None);
     }
+
+    private Task<int> CountSeatRowsAsync(Guid accountId) =>
+        CountAsync(context => context.SeatChanges.CountAsync(row => row.AccountId == accountId));
 
     private async Task<int> CountAsync(Func<BillingDbContext, Task<int>> count)
     {
