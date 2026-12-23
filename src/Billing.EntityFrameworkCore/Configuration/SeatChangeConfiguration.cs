@@ -14,6 +14,7 @@ internal sealed class SeatChangeConfiguration : IEntityTypeConfiguration<SeatCha
         builder.Property(change => change.SeatId).HasMaxLength(LedgerMapping.IdLength).IsRequired();
         builder.Property(change => change.Kind).HasConversion<string>().HasMaxLength(KindLength);
         builder.MapActor(change => change.Actor, "Actor");
+        builder.Property(change => change.Channel).HasMaxLength(LedgerMapping.ChannelLength).IsRequired().HasDefaultValue(LedgerMapping.UnknownChannel);
         builder.HasOne<BillingAccount>().WithMany().HasForeignKey(change => change.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(change => new { change.AccountId, change.SeatId, change.AtUtc });
     }

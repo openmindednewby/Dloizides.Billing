@@ -32,6 +32,42 @@ public sealed class UsageLedgerStoreTests
     }
 
     [Fact]
+    public async Task RecordUsageAsync_WithParentActor_StoresActorIsParent()
+    {
+        var accountId = await SeedAccountAsync();
+
+        await RecordUsageAsync(new UsageEvent { AccountId = accountId, Code = ChargeCode.Unit("parcel"), SubjectId = "parcel-9", Actor = new Actor("hq-admin-1", Guid.NewGuid()), ActorIsParent = true, Channel = "app", OccurredAtUtc = OpenedUtc, UnitPriceInForce = 2.50m });
+
+        await using var context = _postgres.CreateContext();
+        var stored = await context.UsageEvents.SingleAsync(row => row.AccountId == accountId);
+        Assert.True(stored.ActorIsParent);
+    }
+
+    [Fact]
+    public async Task RecordUsageAsync_WithoutParentFlag_StoresActorIsParentFalse()
+    {
+        var accountId = await SeedAccountAsync();
+
+        await RecordUsageAsync(Usage(accountId, ChargeCode.Unit("parcel"), "parcel-10"));
+
+        await using var context = _postgres.CreateContext();
+        var stored = await context.UsageEvents.SingleAsync(row => row.AccountId == accountId);
+        Assert.False(stored.ActorIsParent);
+    }
+
+    [Fact]
+    public async Task RecordSeatChangeAsync_WithReconcileChannel_StoresChannel()
+    {
+        var accountId = await SeedAccountAsync();
+
+        await RecordSeatAsync(new SeatChange { AccountId = accountId, SeatId = "depot-seat-2", Kind = SeatChangeKind.Open, AtUtc = OpenedUtc, Actor = new Actor("system", accountId), Channel = "reconcile" });
+
+        await using var context = _postgres.CreateContext();
+        var stored = await context.SeatChanges.SingleAsync(row => row.AccountId == accountId);
+        Assert.Equal("reconcile", stored.Channel);
+    }
+
+    [Fact]
     public async Task RecordSeatChangeAsync_WithOpenCloseOpenOnOneDay_KeepsThreeRows()
     {
         var accountId = await SeedAccountAsync();
@@ -72,7 +108,7 @@ public sealed class UsageLedgerStoreTests
         new() { AccountId = accountId, Code = code, SubjectId = subjectId, Actor = new Actor("courier-1", accountId), Channel = "app", OccurredAtUtc = OpenedUtc, UnitPriceInForce = 2.50m };
 
     private static SeatChange Seat(Guid accountId, SeatChangeKind kind, DateTime atUtc) =>
-        new() { AccountId = accountId, SeatId = "depot-seat-1", Kind = kind, AtUtc = atUtc, Actor = new Actor("system", accountId) };
+        new() { AccountId = accountId, SeatId = "depot-seat-1", Kind = kind, AtUtc = atUtc, Actor = new Actor("system", accountId), Channel = "app" };
 
     private async Task<bool> RecordUsageAsync(UsageEvent usage)
     {

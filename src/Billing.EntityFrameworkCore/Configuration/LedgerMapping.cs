@@ -10,6 +10,8 @@ internal static class LedgerMapping
     public const int UnitPriceScale = 4;
     public const int IdLength = 200;
     public const int CodeLength = 100;
+    public const int ChannelLength = 50;
+    public const string UnknownChannel = "unknown";
 
     public static PropertyBuilder<ChargeCode> MapChargeCode<T>(this EntityTypeBuilder<T> builder, Expression<Func<T, ChargeCode>> code)
         where T : class =>

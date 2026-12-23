@@ -13,6 +13,9 @@ public sealed class UsageEvent
 
     public required Actor Actor { get; init; }
 
+    /// <summary>True when the actor acted from a parent account on this account's behalf.</summary>
+    public bool ActorIsParent { get; init; }
+
     public required string Channel { get; init; }
 
     public required DateTime OccurredAtUtc { get; init; }
