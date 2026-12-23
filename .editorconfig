@@ -62,3 +62,6 @@ indent_size = 2
 [{obj,bin}/**]
 generated_code = true
 
+
+[tests/**.cs]
+dotnet_diagnostic.EF1002.severity = none

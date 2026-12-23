@@ -11,7 +11,7 @@ The package knows charge kinds (one-off, per period, per unit, per seat-day), ne
 
 ## Status
 
-0.1.0 is in progress. The tests in `tests/` are the locked contract; the source follows.
+0.1.0: accounts, price schedules, usage and seat ledgers with the reject-mutation trigger (SQLSTATE 23514), the idempotent usage recorder and the audit port.
 
 ## Tests
 
