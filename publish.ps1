@@ -193,21 +193,23 @@ try {
   # Step 4: Push
   Write-Host ""
   Write-Host "Step 4: Pushing version $targetVersion to NuGet.org..." -ForegroundColor Yellow
-  $nupkgPath = Join-Path $artifactsDir "$packageId.$targetVersion.nupkg"
+  $nupkgPaths = @(Get-ChildItem -Path $artifactsDir -Filter "*.$targetVersion.nupkg" -File)
 
-  if (-not (Test-Path $nupkgPath)) {
-    throw "Package not found: $nupkgPath"
+  if ($nupkgPaths.Count -eq 0) {
+    throw "No packages found for version $targetVersion in $artifactsDir"
   }
 
-  dotnet nuget push $nupkgPath --api-key $ApiKey --source "https://api.nuget.org/v3/index.json" --skip-duplicate
-
-  if ($LASTEXITCODE -eq 0) {
-    Write-Host ""
-    Write-Host "Successfully published $packageId $targetVersion to NuGet.org!" -ForegroundColor Green
-  } else {
-    $exitCode = $LASTEXITCODE
-    throw "Failed to push package (exit code: $exitCode)"
+  foreach ($nupkg in $nupkgPaths) {
+    dotnet nuget push $nupkg.FullName --api-key $ApiKey --source "https://api.nuget.org/v3/index.json" --skip-duplicate
+    if ($LASTEXITCODE -ne 0) {
+      $exitCode = $LASTEXITCODE
+      throw "Failed to push $($nupkg.Name) (exit code: $exitCode)"
+    }
+    Write-Host "Pushed $($nupkg.Name)" -ForegroundColor Green
   }
+
+  Write-Host ""
+  Write-Host "Successfully published $($nupkgPaths.Count) packages at $targetVersion to NuGet.org!" -ForegroundColor Green
 }
 catch {
   # Rollback version on failure
