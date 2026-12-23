@@ -14,4 +14,6 @@ public sealed class SeatChange
     public required DateTime AtUtc { get; init; }
 
     public required Actor Actor { get; init; }
+
+    public required string Channel { get; init; }
 }

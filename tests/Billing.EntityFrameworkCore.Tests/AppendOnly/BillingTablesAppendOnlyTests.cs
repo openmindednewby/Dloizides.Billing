@@ -95,7 +95,7 @@ public sealed class BillingTablesAppendOnlyTests
         context.Accounts.Add(new BillingAccount { AccountId = accountId, ActivationDate = ActivationDate, Status = AccountStatus.Incomplete });
         context.PriceSchedules.Add(new PriceSchedule { AccountId = accountId, Code = parcel, UnitAmount = 2.50m, EffectiveFrom = ActivationDate, SetBy = actor });
         context.UsageEvents.Add(new UsageEvent { AccountId = accountId, Code = parcel, SubjectId = "parcel-1", Actor = actor, Channel = "app", OccurredAtUtc = OccurredAtUtc, UnitPriceInForce = 2.50m });
-        context.SeatChanges.Add(new SeatChange { AccountId = accountId, SeatId = "seat-1", Kind = SeatChangeKind.Open, AtUtc = OccurredAtUtc, Actor = actor });
+        context.SeatChanges.Add(new SeatChange { AccountId = accountId, SeatId = "seat-1", Kind = SeatChangeKind.Open, AtUtc = OccurredAtUtc, Actor = actor, Channel = "app" });
         await context.SaveChangesAsync();
         return accountId;
     }

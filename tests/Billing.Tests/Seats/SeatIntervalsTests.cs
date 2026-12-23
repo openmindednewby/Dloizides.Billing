@@ -40,5 +40,5 @@ public sealed class SeatIntervalsTests
     }
 
     private static SeatChange Change(string seatId, SeatChangeKind kind, DateTime atUtc) =>
-        new() { AccountId = AccountId, SeatId = seatId, Kind = kind, AtUtc = atUtc, Actor = Courier };
+        new() { AccountId = AccountId, SeatId = seatId, Kind = kind, AtUtc = atUtc, Actor = Courier, Channel = "app" };
 }
