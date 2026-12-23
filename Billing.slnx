@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Billing/Billing.csproj" />
+    <Project Path="src/Billing.EntityFrameworkCore/Billing.EntityFrameworkCore.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Billing.Tests/Billing.Tests.csproj" />
+    <Project Path="tests/Billing.EntityFrameworkCore.Tests/Billing.EntityFrameworkCore.Tests.csproj" />
+  </Folder>
+</Solution>
