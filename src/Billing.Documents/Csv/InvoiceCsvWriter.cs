@@ -13,7 +13,10 @@ public static class InvoiceCsvWriter
     private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
     private static readonly string[] Header = ["invoice_number", "line_number", "code", "ledger_row_id", "occurred_at_utc", "quantity", "unit_amount", "amount"];
-    private static readonly char[] QuotedCharacters = [',', '"', '\r', '\n'];
+    private static readonly char[] QuotedCharacters = [',', '"', '\r', '\n', ';', '\t'];
+    private static readonly char[] FormulaStarts = ['=', '+', '-', '@'];
+    private static readonly char[] LeadingFormulaControls = ['\t', '\r'];
+    private static readonly char[] FormulaBoundaries = [';', ',', '\t', '\r', '\n', '"'];
 
     /// <summary>Returns the CSV bytes, one row per ledger row, in line order.</summary>
     public static byte[] Write(string invoiceNumber, IReadOnlyList<InvoiceCsvLine> lines)
@@ -42,6 +45,42 @@ public static class InvoiceCsvWriter
         charge.Amount.ToString(AmountFormat, CultureInfo.InvariantCulture),
     ];
 
-    private static string Escape(string cell) =>
-        cell.IndexOfAny(QuotedCharacters) < 0 ? cell : "\"" + cell.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+    private static string Escape(string cell)
+    {
+        if (IsFormulaText(cell))
+        {
+            return Quote("'" + cell);
+        }
+
+        return cell.IndexOfAny(QuotedCharacters) < 0 ? cell : Quote(cell);
+    }
+
+    private static bool IsFormulaText(string cell) =>
+        !decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _)
+        && ((cell.Length > 0 && LeadingFormulaControls.Contains(cell[0])) || HasFormulaStartAfterBoundary(cell));
+
+    private static bool HasFormulaStartAfterBoundary(string cell)
+    {
+        var atBoundary = true;
+        foreach (var character in cell)
+        {
+            if (atBoundary && FormulaStarts.Contains(character))
+            {
+                return true;
+            }
+
+            if (FormulaBoundaries.Contains(character))
+            {
+                atBoundary = true;
+            }
+            else if (!char.IsWhiteSpace(character))
+            {
+                atBoundary = false;
+            }
+        }
+
+        return false;
+    }
+
+    private static string Quote(string cell) => "\"" + cell.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 }

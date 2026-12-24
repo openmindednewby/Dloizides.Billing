@@ -66,6 +66,54 @@ public sealed class InvoiceCsvWriterTests
         Assert.Equal(103.50m, rows.Skip(1).Sum(row => decimal.Parse(row[amountColumn], CultureInfo.InvariantCulture)));
     }
 
+    [Theory]
+    [InlineData("=SUM(A1:A9)", "\"'=SUM(A1:A9)\"")]
+    [InlineData("+cmd|' /C calc'!A0", "\"'+cmd|' /C calc'!A0\"")]
+    [InlineData("-2+3", "\"'-2+3\"")]
+    [InlineData("@SUM(A1)", "\"'@SUM(A1)\"")]
+    [InlineData("\t=1", "\"'\t=1\"")]
+    [InlineData("\r=1", "\"'\r=1\"")]
+    [InlineData(" =1", "\"' =1\"")]
+    [InlineData("Acme;=1+1;", "\"'Acme;=1+1;\"")]
+    [InlineData("Acme, =1", "\"'Acme, =1\"")]
+    [InlineData("Acme\n@x", "\"'Acme\n@x\"")]
+    [InlineData("Acme\t+1", "\"'Acme\t+1\"")]
+    [InlineData("Acme\"-1", "\"'Acme\"\"-1\"")]
+    public void Write_WithFormulaInCode_QuotesAndPrefixesApostrophe(string code, string expectedCell)
+    {
+        var lines = new[] { new InvoiceCsvLine(1, code, 5m, [new InvoiceCsvCharge(101, OccurredAtUtc, 1m, 5m, 5m)]) };
+
+        var csv = Encoding.UTF8.GetString(InvoiceCsvWriter.Write("FR-2027-0004", lines));
+
+        Assert.Contains($"\r\nFR-2027-0004,1,{expectedCell},101,", csv, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a;b", "\"a;b\"")]
+    [InlineData("a\tb", "\"a\tb\"")]
+    public void Write_WithSemicolonOrTabInCode_QuotesCell(string code, string expectedCell)
+    {
+        var lines = new[] { new InvoiceCsvLine(1, code, 5m, [new InvoiceCsvCharge(101, OccurredAtUtc, 1m, 5m, 5m)]) };
+
+        var csv = Encoding.UTF8.GetString(InvoiceCsvWriter.Write("FR-2027-0006", lines));
+
+        Assert.Contains($"\r\nFR-2027-0006,1,{expectedCell},101,", csv, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("-12.50")]
+    [InlineData("25287.50")]
+    [InlineData("unit:item")]
+    [InlineData("a-b")]
+    public void Write_WithNumberOrPlainCode_LeavesCellsUnchanged(string code)
+    {
+        var lines = new[] { new InvoiceCsvLine(1, code, -5m, [new InvoiceCsvCharge(101, OccurredAtUtc, -1m, 5m, -5m)]) };
+
+        var csv = Encoding.UTF8.GetString(InvoiceCsvWriter.Write("FR-2027-0005", lines));
+
+        Assert.Contains($"\r\nFR-2027-0005,1,{code},101,2027-01-10T09:00:00Z,-1,5.00,-5.00\r\n", csv, StringComparison.Ordinal);
+    }
+
     private static List<string[]> Rows(byte[] bytes) =>
         Encoding.UTF8.GetString(bytes.AsSpan(Utf8Bom.Length))
             .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
