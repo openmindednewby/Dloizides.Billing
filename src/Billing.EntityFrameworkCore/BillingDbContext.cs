@@ -20,6 +20,14 @@ public sealed class BillingDbContext : DbContext
 
     public DbSet<SeatChange> SeatChanges => Set<SeatChange>();
 
+    public DbSet<InvoiceDraft> InvoiceDrafts => Set<InvoiceDraft>();
+
+    public DbSet<IssuedInvoice> IssuedInvoices => Set<IssuedInvoice>();
+
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+
+    public DbSet<DocumentSeries> DocumentSeries => Set<DocumentSeries>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);

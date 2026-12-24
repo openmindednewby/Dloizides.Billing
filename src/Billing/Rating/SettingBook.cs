@@ -8,16 +8,18 @@ internal sealed class SettingBook
     private const string DateFormat = "yyyy-MM-dd";
 
     private readonly IReadOnlyList<BillingSetting> _settings;
+    private readonly PartMonthMode _accountMode;
 
-    public SettingBook(IEnumerable<BillingSetting> settings, Guid accountId)
+    public SettingBook(IEnumerable<BillingSetting> settings, Guid accountId, PartMonthMode accountMode)
     {
+        _accountMode = accountMode;
         _settings = settings.Where(setting => setting.Scope == SettingScope.Global || setting.AccountId == accountId).ToList();
     }
 
     public PartMonthMode ModeFor(BillingMonth month) =>
         TextInForce(BillingSettingKeys.PartMonthMode, month) is { } mode
             ? Enum.Parse<PartMonthMode>(mode)
-            : PartMonthMode.FullMonth;
+            : _accountMode;
 
     public DateOnly LedgerStartFor(BillingMonth month) =>
         TextInForce(BillingSettingKeys.LedgerStart, month) is { } start

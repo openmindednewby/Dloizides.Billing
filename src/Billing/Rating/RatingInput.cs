@@ -21,4 +21,6 @@ public sealed record RatingInput
     public required IReadOnlyList<BillingMonth> InvoicedMonths { get; init; }
 
     public VatTreatment? Vat { get; init; }
+
+    public PartMonthMode Mode { get; init; }
 }

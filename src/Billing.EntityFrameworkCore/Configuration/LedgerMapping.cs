@@ -8,6 +8,8 @@ internal static class LedgerMapping
 {
     public const int AmountPrecision = 18;
     public const int UnitPriceScale = 4;
+    public const int MoneyScale = 2;
+    public const int NumberLength = 50;
     public const int IdLength = 200;
     public const int CodeLength = 100;
     public const int ChannelLength = 50;
@@ -19,6 +21,14 @@ internal static class LedgerMapping
             .HasConversion(value => value.Value, stored => ChargeCode.Parse(stored))
             .HasMaxLength(CodeLength)
             .IsRequired();
+
+    public static PropertyBuilder<decimal> MapMoney<T>(this EntityTypeBuilder<T> builder, Expression<Func<T, decimal>> amount)
+        where T : class =>
+        builder.Property(amount).HasPrecision(AmountPrecision, MoneyScale);
+
+    public static PropertyBuilder<BillingMonth> MapMonth<T>(this EntityTypeBuilder<T> builder, Expression<Func<T, BillingMonth>> month)
+        where T : class =>
+        builder.Property(month).HasConversion(value => value.Start, stored => BillingMonth.Of(stored)).HasColumnType("date");
 
     public static void MapActor<T>(this EntityTypeBuilder<T> builder, Expression<Func<T, Actor?>> actor, string prefix)
         where T : class =>

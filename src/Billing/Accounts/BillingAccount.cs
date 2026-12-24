@@ -10,4 +10,8 @@ public sealed class BillingAccount
     public string? BillingEmail { get; set; }
 
     public required AccountStatus Status { get; set; }
+
+    public VatTreatment? Vat { get; set; }
+
+    public PartMonthMode Mode { get; set; }
 }

@@ -1,0 +1,136 @@
+using System.Globalization;
+using Billing.Rating;
+using Microsoft.EntityFrameworkCore;
+
+namespace Billing.EntityFrameworkCore;
+
+/// <summary>Issues drafts as numbered, append-only invoices; one transaction per invoice, numbers gap-free per series and year.</summary>
+public sealed class InvoiceIssuer
+{
+    public const string DefaultSeries = "FR";
+    public const int PaymentTermDays = 30;
+
+    private readonly BillingDbContext _context;
+    private readonly IRatingEngine _engine;
+    private readonly InvoicingStore _store;
+    private readonly string _series;
+
+    public InvoiceIssuer(BillingDbContext context, IRatingEngine engine)
+        : this(context, engine, DefaultSeries)
+    {
+    }
+
+    public InvoiceIssuer(BillingDbContext context, IRatingEngine engine, string series)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(series);
+        _context = context;
+        _engine = engine;
+        _store = new InvoicingStore(context);
+        _series = series;
+    }
+
+    /// <summary>Issues one draft; a stale draft is re-rated and returned instead, a failed write leaves no number used.</summary>
+    public async Task<IssueResult> IssueAsync(long draftId, DateOnly issueDate, Actor issuer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _context.Database.CreateExecutionStrategy().ExecuteAsync(
+                new IssueRequest(draftId, issueDate, issuer),
+                (_, request, token) => IssueInTransactionAsync(request, token),
+                verifySucceeded: null,
+                cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            _context.ChangeTracker.Clear();
+            return new IssueResult(draftId, IssueOutcome.Failed);
+        }
+    }
+
+    /// <summary>Issues each draft in order in its own transaction, so one failure stops only that invoice.</summary>
+    public async Task<IReadOnlyList<IssueResult>> IssueManyAsync(IEnumerable<long> draftIds, DateOnly issueDate, Actor issuer, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(draftIds);
+        var results = new List<IssueResult>();
+        foreach (var draftId in draftIds)
+        {
+            results.Add(await IssueAsync(draftId, issueDate, issuer, cancellationToken));
+        }
+
+        return results;
+    }
+
+    private static IssuedInvoice Freeze(InvoiceDraft draft, RatedPeriod period, VatTreatment vat, IssueRequest request, string number) =>
+        new()
+        {
+            Number = number,
+            AccountId = draft.AccountId,
+            Month = draft.Month,
+            DraftId = draft.Id,
+            IssueDate = request.IssueDate,
+            DueDate = request.IssueDate.AddDays(PaymentTermDays),
+            Net = period.Net,
+            VatAmount = period.VatAmount,
+            Gross = period.Gross,
+            Vat = vat,
+            IssuedBy = request.Issuer,
+            Lines = period.Lines.Select((line, position) => new InvoiceLine
+            {
+                Position = position,
+                Code = line.Code,
+                Quantity = line.Quantity,
+                UnitAmount = line.UnitAmount,
+                From = line.From,
+                To = line.To,
+                Net = line.Net,
+                LedgerRowIds = [.. line.LedgerRowIds],
+            }).ToList(),
+        };
+
+    private async Task<IssueResult> IssueInTransactionAsync(IssueRequest request, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        var draft = await _context.InvoiceDrafts.SingleOrDefaultAsync(row => row.Id == request.DraftId, cancellationToken);
+        if (draft is null)
+        {
+            return new IssueResult(request.DraftId, IssueOutcome.NotFound);
+        }
+
+        if (draft.IssuedInvoiceNumber is not null)
+        {
+            return new IssueResult(draft.Id, IssueOutcome.AlreadyIssued);
+        }
+
+        var account = await _store.AccountAsync(draft.AccountId, cancellationToken);
+        var warnings = InvoicingStore.WarningsFor(account);
+        if (warnings.Count > 0 || account.Vat is not { } vat)
+        {
+            return new IssueResult(draft.Id, IssueOutcome.MissingDetails);
+        }
+
+        if (await _store.RatingInputAsync(account, draft.Month, cancellationToken) is not { } input)
+        {
+            return new IssueResult(draft.Id, IssueOutcome.AlreadyIssued);
+        }
+
+        var period = _engine.Rate(input);
+        if (!draft.Matches(period))
+        {
+            draft.Replace(period, warnings);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new IssueResult(draft.Id, IssueOutcome.StaleRedrafted, RedraftedDraft: draft);
+        }
+
+        var sequence = await _store.TakeNumberAsync(_series, request.IssueDate.Year, cancellationToken);
+        var number = string.Create(CultureInfo.InvariantCulture, $"{_series}-{request.IssueDate.Year}-{sequence:D4}");
+        var invoice = Freeze(draft, period, vat, request, number);
+        _context.IssuedInvoices.Add(invoice);
+        draft.IssuedInvoiceNumber = invoice.Number;
+        await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new IssueResult(draft.Id, IssueOutcome.Issued, invoice);
+    }
+
+    private sealed record IssueRequest(long DraftId, DateOnly IssueDate, Actor Issuer);
+}

@@ -15,5 +15,7 @@ internal sealed class BillingAccountConfiguration : IEntityTypeConfiguration<Bil
         builder.Property(account => account.AccountId).ValueGeneratedNever();
         builder.Property(account => account.BillingEmail).HasMaxLength(EmailLength);
         builder.Property(account => account.Status).HasConversion<string>().HasMaxLength(StatusLength);
+        builder.Property(account => account.Vat).HasJsonConversion();
+        builder.Property(account => account.Mode).HasConversion<string>().HasMaxLength(StatusLength).HasDefaultValue(PartMonthMode.FullMonth);
     }
 }

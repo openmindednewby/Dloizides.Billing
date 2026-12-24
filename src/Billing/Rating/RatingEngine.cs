@@ -10,7 +10,7 @@ public sealed class RatingEngine : IRatingEngine
             throw new MonthAlreadyInvoicedException(input.Month);
         }
 
-        var settings = new SettingBook(input.Settings, input.AccountId);
+        var settings = new SettingBook(input.Settings, input.AccountId, input.Mode);
         var rater = new PeriodRater(new PriceBook(input.Prices), new SeatDays(input.SeatChanges, input.Holds));
         var periodLines = MonthsToRate(input)
             .SelectMany(month => rater.Rate(month, input.ActivationDate, settings.ModeFor(month)))
