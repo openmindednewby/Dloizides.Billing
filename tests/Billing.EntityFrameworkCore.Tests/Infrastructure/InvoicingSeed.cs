@@ -46,6 +46,6 @@ public static class InvoicingSeed
     public static async Task<IssueResult> IssueAsync(PostgresFixture postgres, long draftId, DateOnly issueDate, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors)
     {
         await using var context = postgres.CreateContext(interceptors);
-        return await new InvoiceIssuer(context, new RatingEngine()).IssueAsync(draftId, issueDate, Issuer, CancellationToken.None);
+        return await new InvoiceIssuer(context, new RatingEngine(), "FR").IssueAsync(draftId, issueDate, Issuer, CancellationToken.None);
     }
 }
