@@ -71,21 +71,24 @@ public sealed class InvoiceCsvWriterTests
     [InlineData("+cmd|' /C calc'!A0", "\"'+cmd|' /C calc'!A0\"")]
     [InlineData("-2+3", "\"'-2+3\"")]
     [InlineData("@SUM(A1)", "\"'@SUM(A1)\"")]
-    [InlineData("\t=1", "\"'\t=1\"")]
-    [InlineData("\r=1", "\"'\r=1\"")]
-    [InlineData(" =1", "\"' =1\"")]
-    [InlineData("Acme;=1+1;", "\"'Acme;=1+1;\"")]
-    [InlineData("Acme, =1", "\"'Acme, =1\"")]
-    [InlineData("Acme\n@x", "\"'Acme\n@x\"")]
-    [InlineData("Acme\t+1", "\"'Acme\t+1\"")]
-    [InlineData("Acme\"-1", "\"'Acme\"\"-1\"")]
-    public void Write_WithFormulaInCode_QuotesAndPrefixesApostrophe(string code, string expectedCell)
+    [InlineData("\t=1", "\"'\t'=1\"")]
+    [InlineData("\r=1", "\"'\r'=1\"")]
+    [InlineData(" =1", "\" '=1\"")]
+    [InlineData("Acme;=1+1;", "\"Acme;'=1+1;\"")]
+    [InlineData("Acme, =1", "\"Acme, '=1\"")]
+    [InlineData("Acme\n@x", "\"Acme\n'@x\"")]
+    [InlineData("Acme\t+1", "\"Acme\t'+1\"")]
+    [InlineData("Acme\"-1", "\"Acme\"\"'-1\"")]
+    [InlineData("=1;=2;\t@3", "\"'=1;'=2;\t'@3\"")]
+    public void Write_WithFormulaInCode_QuotesAndPrefixesEveryFormulaStart(string code, string expectedCell)
     {
         var lines = new[] { new InvoiceCsvLine(1, code, 5m, [new InvoiceCsvCharge(101, OccurredAtUtc, 1m, 5m, 5m)]) };
 
         var csv = Encoding.UTF8.GetString(InvoiceCsvWriter.Write("FR-2027-0004", lines));
 
         Assert.Contains($"\r\nFR-2027-0004,1,{expectedCell},101,", csv, StringComparison.Ordinal);
+        var cell = csv.Split("\r\nFR-2027-0004,1,")[1].Split(",101,")[0].Trim('"');
+        Assert.DoesNotContain(cell.Split([';', '\t']), piece => piece.TrimStart().IndexOfAny(['=', '+', '-', '@']) == 0);
     }
 
     [Theory]

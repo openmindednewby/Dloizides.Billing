@@ -7,6 +7,7 @@ namespace Billing.Documents;
 public static class InvoiceCsvWriter
 {
     private const string RowEnd = "\r\n";
+    private const char FormulaGuard = '\'';
     private const string AmountFormat = "0.00";
     private const string UnitAmountFormat = "0.00######";
     private const string QuantityFormat = "0.##########";
@@ -47,39 +48,35 @@ public static class InvoiceCsvWriter
 
     private static string Escape(string cell)
     {
-        if (IsFormulaText(cell))
-        {
-            return Quote("'" + cell);
-        }
-
-        return cell.IndexOfAny(QuotedCharacters) < 0 ? cell : Quote(cell);
+        var guarded = IsInvariantDecimal(cell) ? cell : GuardFormulaStarts(cell);
+        var needsQuotes = !string.Equals(guarded, cell, StringComparison.Ordinal) || guarded.IndexOfAny(QuotedCharacters) >= 0;
+        return needsQuotes ? Quote(guarded) : cell;
     }
 
-    private static bool IsFormulaText(string cell) =>
-        !decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _)
-        && ((cell.Length > 0 && LeadingFormulaControls.Contains(cell[0])) || HasFormulaStartAfterBoundary(cell));
+    private static bool IsInvariantDecimal(string cell) =>
+        decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _);
 
-    private static bool HasFormulaStartAfterBoundary(string cell)
+    private static string GuardFormulaStarts(string cell)
     {
+        var guarded = new StringBuilder(cell.Length + 2);
+        if (cell.Length > 0 && LeadingFormulaControls.Contains(cell[0]))
+        {
+            guarded.Append(FormulaGuard);
+        }
+
         var atBoundary = true;
         foreach (var character in cell)
         {
             if (atBoundary && FormulaStarts.Contains(character))
             {
-                return true;
+                guarded.Append(FormulaGuard);
             }
 
-            if (FormulaBoundaries.Contains(character))
-            {
-                atBoundary = true;
-            }
-            else if (!char.IsWhiteSpace(character))
-            {
-                atBoundary = false;
-            }
+            guarded.Append(character);
+            atBoundary = FormulaBoundaries.Contains(character) || (atBoundary && char.IsWhiteSpace(character));
         }
 
-        return false;
+        return guarded.ToString();
     }
 
     private static string Quote(string cell) => "\"" + cell.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
