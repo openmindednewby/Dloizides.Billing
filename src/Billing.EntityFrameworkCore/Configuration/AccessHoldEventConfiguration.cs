@@ -19,6 +19,6 @@ internal sealed class AccessHoldEventConfiguration : IEntityTypeConfiguration<Ac
         builder.HasOne<BillingAccount>().WithMany().HasForeignKey(row => row.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(row => new { row.AccountId, row.Id });
         builder.Property(row => row.OperationId).HasDefaultValueSql(LedgerMapping.NewOperationIdSql);
-        builder.HasIndex(row => row.OperationId).IsUnique();
+        builder.HasIndex(row => new { row.AccountId, row.Kind, row.OperationId }).IsUnique();
     }
 }

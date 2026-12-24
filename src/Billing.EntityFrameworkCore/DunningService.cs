@@ -88,7 +88,8 @@ public sealed class DunningService
                     _invoicing,
                     account.Key,
                     token => PlaceLockedAsync(account.Key, operationId, token),
-                    async token => new ExecutionResult<bool>(await _store.HoldEventExistsAsync(operationId, token), result: true),
+                    async token => new ExecutionResult<bool>(await _store.HoldEventExistsAsync(account.Key, AccessHoldEventKind.Placed, operationId, token), result: true),
+                    false,
                     cancellationToken))
             {
                 placed++;

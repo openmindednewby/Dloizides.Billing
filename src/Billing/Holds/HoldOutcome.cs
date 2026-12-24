@@ -7,4 +7,6 @@ public enum HoldOutcome
     AccountNotFound,
     AlreadyOnHold,
     NotOnHold,
+    Conflict,
+    InvalidOperationId,
 }

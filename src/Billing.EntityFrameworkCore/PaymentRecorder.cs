@@ -37,24 +37,42 @@ public sealed class PaymentRecorder
             return new PaymentResult(PaymentOutcome.InvoiceNotFound);
         }
 
+        if (request.OperationId == Guid.Empty)
+        {
+            return new PaymentResult(PaymentOutcome.InvalidOperationId);
+        }
+
         var write = new PaymentWrite(request, recorder, accountId, request.OperationId ?? Guid.NewGuid());
         return await AccountTransaction.RunAsync(
             _invoicing,
             accountId,
             token => RecordLockedAsync(write, token),
-            token => StoredAsync(write.OperationId, token),
+            token => StoredAsync(write, token),
+            new PaymentResult(PaymentOutcome.Conflict),
             cancellationToken);
     }
 
-    private async Task<ExecutionResult<PaymentResult>> StoredAsync(Guid operationId, CancellationToken cancellationToken)
+    private static bool Replays(PaymentRecord payment, PaymentWrite write) =>
+        payment.AccountId == write.AccountId
+        && payment.InvoiceId == write.Request.InvoiceId
+        && payment.Amount == write.Request.Amount
+        && payment.PaidOn == write.Request.PaidOn
+        && string.Equals(payment.Reference, write.Request.Reference, StringComparison.Ordinal);
+
+    private async Task<ExecutionResult<PaymentResult>> StoredAsync(PaymentWrite write, CancellationToken cancellationToken)
     {
-        if (await _store.PaymentByOperationAsync(operationId, cancellationToken) is not { } payment)
+        if (await _store.PaymentByOperationAsync(write.AccountId, write.OperationId, cancellationToken) is not { } payment)
         {
             return new ExecutionResult<PaymentResult>(successful: false, result: new PaymentResult(PaymentOutcome.Recorded));
         }
 
+        if (!Replays(payment, write))
+        {
+            return new ExecutionResult<PaymentResult>(successful: true, result: new PaymentResult(PaymentOutcome.Conflict));
+        }
+
         var open = await _store.OpenAmountAsync(payment.InvoiceId, cancellationToken);
-        var lifted = await _store.HoldEventExistsAsync(operationId, cancellationToken);
+        var lifted = await _store.HoldEventExistsAsync(write.AccountId, AccessHoldEventKind.Lifted, write.OperationId, cancellationToken);
         return new ExecutionResult<PaymentResult>(successful: true, result: new PaymentResult(PaymentOutcome.Recorded, open, lifted));
     }
 

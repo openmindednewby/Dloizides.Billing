@@ -8,4 +8,6 @@ public enum CreditNoteOutcome
     LineNotFound,
     InvalidQuantity,
     ExceedsInvoiced,
+    Conflict,
+    InvalidOperationId,
 }

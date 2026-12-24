@@ -31,12 +31,18 @@ public sealed class CreditNoteIssuer
             return new CreditNoteResult(CreditNoteOutcome.InvoiceNotFound);
         }
 
+        if (request.OperationId == Guid.Empty)
+        {
+            return new CreditNoteResult(CreditNoteOutcome.InvalidOperationId);
+        }
+
         var write = new CreditWrite(request, issueDate, issuer, request.OperationId ?? Guid.NewGuid());
         return await AccountTransaction.RunAsync(
             _invoicing,
             accountId,
             token => IssueLockedAsync(write, token),
-            token => StoredAsync(write.OperationId, token),
+            token => StoredAsync(write, accountId, token),
+            new CreditNoteResult(CreditNoteOutcome.Conflict),
             cancellationToken);
     }
 
@@ -90,10 +96,18 @@ public sealed class CreditNoteIssuer
         return new CreditNoteTotals(planned.Net, vat, planned.Net + vat);
     }
 
-    private async Task<ExecutionResult<CreditNoteResult>> StoredAsync(Guid operationId, CancellationToken cancellationToken) =>
-        await _store.CreditNoteByOperationAsync(operationId, cancellationToken) is { } note
-            ? new ExecutionResult<CreditNoteResult>(successful: true, result: new CreditNoteResult(CreditNoteOutcome.Issued, note))
-            : new ExecutionResult<CreditNoteResult>(successful: false, result: new CreditNoteResult(CreditNoteOutcome.InvoiceNotFound));
+    private async Task<ExecutionResult<CreditNoteResult>> StoredAsync(CreditWrite write, Guid accountId, CancellationToken cancellationToken)
+    {
+        if (await _store.CreditNoteByOperationAsync(accountId, write.OperationId, cancellationToken) is not { } note)
+        {
+            return new ExecutionResult<CreditNoteResult>(successful: false, result: new CreditNoteResult(CreditNoteOutcome.InvoiceNotFound));
+        }
+
+        var replays = note.AccountId == accountId
+            && note.InvoiceId == write.Request.InvoiceId
+            && string.Equals(note.Reason, write.Request.Reason, StringComparison.Ordinal);
+        return new ExecutionResult<CreditNoteResult>(successful: true, result: replays ? new CreditNoteResult(CreditNoteOutcome.Issued, note) : new CreditNoteResult(CreditNoteOutcome.Conflict));
+    }
 
     private async Task<CreditNoteResult> IssueLockedAsync(CreditWrite write, CancellationToken cancellationToken)
     {

@@ -6,4 +6,6 @@ public enum PaymentOutcome
     ReferenceRequired,
     InvalidAmount,
     InvoiceNotFound,
+    Conflict,
+    InvalidOperationId,
 }

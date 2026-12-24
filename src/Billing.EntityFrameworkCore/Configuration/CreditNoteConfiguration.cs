@@ -24,6 +24,6 @@ internal sealed class CreditNoteConfiguration : IEntityTypeConfiguration<CreditN
         builder.HasIndex(note => note.Number).IsUnique();
         builder.HasIndex(note => note.InvoiceId);
         builder.Property(note => note.OperationId).HasDefaultValueSql(LedgerMapping.NewOperationIdSql);
-        builder.HasIndex(note => note.OperationId).IsUnique();
+        builder.HasIndex(note => new { note.AccountId, note.OperationId }).IsUnique();
     }
 }

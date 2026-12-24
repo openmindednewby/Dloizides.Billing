@@ -40,17 +40,30 @@ internal sealed class MoneyStore
             .Select(group => new CreditedLine { InvoiceLineId = group.Key, Quantity = group.Sum(line => line.Quantity), Net = group.Sum(line => line.Net) })
             .ToDictionaryAsync(line => line.InvoiceLineId, cancellationToken);
 
-    public Task<PaymentRecord?> PaymentByOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
-        _context.PaymentRecords.AsNoTracking().SingleOrDefaultAsync(payment => payment.OperationId == operationId, cancellationToken);
+    public Task<PaymentRecord?> PaymentByOperationAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken) =>
+        _context.PaymentRecords
+            .AsNoTracking()
+            .Where(payment => payment.OperationId == operationId)
+            .OrderByDescending(payment => payment.AccountId == accountId)
+            .FirstOrDefaultAsync(cancellationToken);
 
-    public Task<CreditNote?> CreditNoteByOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+    public Task<CreditNote?> CreditNoteByOperationAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken) =>
         _context.CreditNotes
             .AsNoTracking()
             .Include(note => note.Lines.OrderBy(line => line.Position))
-            .SingleOrDefaultAsync(note => note.OperationId == operationId, cancellationToken);
+            .Where(note => note.OperationId == operationId)
+            .OrderByDescending(note => note.AccountId == accountId)
+            .FirstOrDefaultAsync(cancellationToken);
 
-    public Task<bool> HoldEventExistsAsync(Guid operationId, CancellationToken cancellationToken) =>
-        _context.AccessHoldEvents.AnyAsync(row => row.OperationId == operationId, cancellationToken);
+    public Task<AccessHoldEvent?> HoldEventByOperationAsync(Guid accountId, AccessHoldEventKind kind, Guid operationId, CancellationToken cancellationToken) =>
+        _context.AccessHoldEvents
+            .AsNoTracking()
+            .Where(row => row.Kind == kind && row.OperationId == operationId)
+            .OrderByDescending(row => row.AccountId == accountId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<bool> HoldEventExistsAsync(Guid accountId, AccessHoldEventKind kind, Guid operationId, CancellationToken cancellationToken) =>
+        _context.AccessHoldEvents.AnyAsync(row => row.AccountId == accountId && row.Kind == kind && row.OperationId == operationId, cancellationToken);
 
     public async Task<CreditedTotals> CreditedTotalsAsync(long invoiceId, CancellationToken cancellationToken) =>
         await _context.CreditNotes

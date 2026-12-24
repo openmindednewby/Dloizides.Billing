@@ -60,6 +60,11 @@ public sealed class AccessHoldService
             return HoldOutcome.ReasonRequired;
         }
 
+        if (change.OperationId == Guid.Empty)
+        {
+            return HoldOutcome.InvalidOperationId;
+        }
+
         if (!await _store.AccountExistsAsync(change.AccountId, cancellationToken))
         {
             return HoldOutcome.AccountNotFound;
@@ -69,12 +74,21 @@ public sealed class AccessHoldService
             _invoicing,
             change.AccountId,
             token => ChangeLockedAsync(change, token),
-            token => StoredAsync(change.OperationId, token),
+            token => StoredAsync(change, token),
+            HoldOutcome.Conflict,
             cancellationToken);
     }
 
-    private async Task<ExecutionResult<HoldOutcome>> StoredAsync(Guid operationId, CancellationToken cancellationToken) =>
-        new(await _store.HoldEventExistsAsync(operationId, cancellationToken), HoldOutcome.Done);
+    private static bool Replays(AccessHoldEvent row, HoldChange change) =>
+        row.AccountId == change.AccountId
+        && row.Reason == change.Reason
+        && row.Until == change.Until
+        && string.Equals(row.Note, change.Note, StringComparison.Ordinal);
+
+    private async Task<ExecutionResult<HoldOutcome>> StoredAsync(HoldChange change, CancellationToken cancellationToken) =>
+        await _store.HoldEventByOperationAsync(change.AccountId, change.Kind, change.OperationId, cancellationToken) is { } row
+            ? new ExecutionResult<HoldOutcome>(successful: true, result: Replays(row, change) ? HoldOutcome.Done : HoldOutcome.Conflict)
+            : new ExecutionResult<HoldOutcome>(successful: false, result: HoldOutcome.Done);
 
     private async Task<HoldOutcome> ChangeLockedAsync(HoldChange change, CancellationToken cancellationToken)
     {

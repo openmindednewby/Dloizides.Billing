@@ -78,10 +78,10 @@ namespace Billing.EntityFrameworkCore.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OperationId")
-                        .IsUnique();
-
                     b.HasIndex("AccountId", "Id");
+
+                    b.HasIndex("AccountId", "Kind", "OperationId")
+                        .IsUnique();
 
                     b.ToTable("AccessHoldEvents", "billing");
                 });
@@ -235,14 +235,12 @@ namespace Billing.EntityFrameworkCore.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AccountId");
-
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("Number")
                         .IsUnique();
 
-                    b.HasIndex("OperationId")
+                    b.HasIndex("AccountId", "OperationId")
                         .IsUnique();
 
                     b.ToTable("CreditNotes", "billing");
@@ -528,11 +526,9 @@ namespace Billing.EntityFrameworkCore.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AccountId");
-
                     b.HasIndex("InvoiceId");
 
-                    b.HasIndex("OperationId")
+                    b.HasIndex("AccountId", "OperationId")
                         .IsUnique();
 
                     b.ToTable("PaymentRecords", "billing");
