@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Billing/Billing.csproj" />
     <Project Path="src/Billing.EntityFrameworkCore/Billing.EntityFrameworkCore.csproj" />
+    <Project Path="src/Billing.Documents/Billing.Documents.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Billing.Tests/Billing.Tests.csproj" />

@@ -1,0 +1,56 @@
+using System.Security.Cryptography;
+using System.Text;
+using MigraDocCore.DocumentObjectModel;
+using MigraDocCore.Rendering;
+using PdfSharpCore.Fonts;
+using PdfSharpCore.Pdf;
+
+namespace Billing.Documents;
+
+/// <summary>Renders the payment-slip invoice layout with MigraDocCore, byte-for-byte the same for the same invoice.</summary>
+public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
+{
+    static MigraDocInvoiceRenderer() => GlobalFontSettings.FontResolver = new InvoiceFontResolver();
+
+    /// <inheritdoc/>
+    public byte[] Render(InvoiceDocument invoice)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+        var renderer = new PdfDocumentRenderer(unicode: true) { Document = Build(invoice), PdfDocument = new PdfDocument() };
+        renderer.RenderDocument();
+        return Save(renderer.PdfDocument, invoice);
+    }
+
+    private static Document Build(InvoiceDocument invoice)
+    {
+        var document = new Document();
+        document.Info.Title = invoice.DocumentType + " " + invoice.Number;
+        InvoiceStyles.Apply(document);
+        var section = document.AddSection();
+        section.PageSetup = InvoicePage.Create(document.DefaultPageSetup);
+        foreach (var element in InvoiceBody.Build(invoice))
+        {
+            section.Elements.Add(element);
+        }
+
+        foreach (var element in InvoiceFooter.Build(invoice))
+        {
+            section.Footers.Primary.Elements.Add(element);
+        }
+
+        return document;
+    }
+
+    private static byte[] Save(PdfDocument pdf, InvoiceDocument invoice)
+    {
+        var fixedTime = invoice.IssueDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        pdf.Info.CreationDate = fixedTime;
+        pdf.Info.ModificationDate = fixedTime;
+        var documentId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(invoice.Number)), 0, 16);
+        pdf.Internals.FirstDocumentID = documentId;
+        pdf.Internals.SecondDocumentID = documentId;
+        using var stream = new MemoryStream();
+        pdf.Save(stream, closeStream: false);
+        return StableFontSubsetNames.Apply(stream.ToArray());
+    }
+}
