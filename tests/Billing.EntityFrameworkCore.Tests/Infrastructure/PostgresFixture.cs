@@ -1,5 +1,6 @@
 using Billing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Testcontainers.PostgreSql;
 
 namespace Billing.EntityFrameworkCore.Tests.Infrastructure;
@@ -17,8 +18,8 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
-    public BillingDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<BillingDbContext>().UseNpgsql(_container.GetConnectionString()).Options);
+    public BillingDbContext CreateContext(params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<BillingDbContext>().UseNpgsql(_container.GetConnectionString()).AddInterceptors(interceptors).Options);
 }
 
 [CollectionDefinition(Name)]
