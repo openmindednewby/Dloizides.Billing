@@ -30,6 +30,16 @@ public sealed class BillingDbContext : DbContext
 
     public DbSet<DocumentSeries> DocumentSeries => Set<DocumentSeries>();
 
+    public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
+
+    public DbSet<CreditNoteLine> CreditNoteLines => Set<CreditNoteLine>();
+
+    public DbSet<PaymentRecord> PaymentRecords => Set<PaymentRecord>();
+
+    public DbSet<AccessHoldEvent> AccessHoldEvents => Set<AccessHoldEvent>();
+
+    public DbSet<SentReminder> SentReminders => Set<SentReminder>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
