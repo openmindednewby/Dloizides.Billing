@@ -7,6 +7,8 @@ namespace Billing.EntityFrameworkCore;
 
 internal sealed class InvoicingStore
 {
+    private const string DraftPerMonthIndex = "IX_InvoiceDrafts_AccountId_Month";
+
     private readonly BillingDbContext _context;
 
     public InvoicingStore(BillingDbContext context)
@@ -73,7 +75,7 @@ internal sealed class InvoicingStore
             await _context.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: DraftPerMonthIndex })
         {
             entry.State = EntityState.Detached;
             return false;

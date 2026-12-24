@@ -33,8 +33,8 @@ public sealed class MonthCloseService
         _logger = logger ?? NullLogger<MonthCloseService>.Instance;
     }
 
-    /// <summary>Rates each account on its own and saves its draft; returns only the drafts this run created.</summary>
-    public async Task<IReadOnlyList<InvoiceDraft>> DraftMonthAsync(BillingMonth month, CancellationToken cancellationToken)
+    /// <summary>Rates each account on its own and saves its draft; returns the drafts this run created and how many it skipped.</summary>
+    public async Task<MonthCloseDraftCollection> DraftMonthAsync(BillingMonth month, CancellationToken cancellationToken)
     {
         if (UtcDay.Start(month.NextStart) > _clock.GetUtcNow().UtcDateTime)
         {
@@ -72,6 +72,6 @@ public sealed class MonthCloseService
             LogSkipped(_logger, skipped, monthText, null);
         }
 
-        return drafts;
+        return new MonthCloseDraftCollection(drafts, skipped);
     }
 }
