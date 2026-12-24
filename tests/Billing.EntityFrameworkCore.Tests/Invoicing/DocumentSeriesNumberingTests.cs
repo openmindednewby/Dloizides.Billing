@@ -43,7 +43,7 @@ public sealed class DocumentSeriesNumberingTests : IClassFixture<PostgresFixture
 
         Assert.Equal(20, drafts.Count);
         Assert.All(results, result => Assert.Equal(IssueOutcome.Issued, result.Outcome));
-        var numbers = results.Select(result => result.Invoice?.Number).Order(StringComparer.Ordinal).ToList();
+        var numbers = results.Select(result => result.Invoice?.Number ?? string.Empty).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(Enumerable.Range(1, 20).Select(n => $"FR-2031-{n:D4}").ToList(), numbers);
     }
 

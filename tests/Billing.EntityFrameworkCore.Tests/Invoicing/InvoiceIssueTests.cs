@@ -124,11 +124,9 @@ public sealed class InvoiceIssueTests
         var first = await AccountAsync(_postgres);
         var failing = await AccountAsync(_postgres);
         var third = await AccountAsync(_postgres);
-        var draftIds = new List<long>();
-        foreach (var accountId in new[] { first, failing, third })
-        {
-            draftIds.Add((await DraftAsync(_postgres, accountId, January)).Id);
-        }
+        await using var closeContext = _postgres.CreateContext();
+        var drafts = await new MonthCloseService(closeContext, new RatingEngine()).DraftMonthAsync(January, CancellationToken.None);
+        var draftIds = new[] { first, failing, third }.Select(accountId => drafts.Single(draft => draft.AccountId == accountId).Id).ToList();
 
         await using var context = _postgres.CreateContext(new FailIssuedInvoiceInsertInterceptor(failing));
         var results = await new InvoiceIssuer(context, new RatingEngine()).IssueManyAsync(draftIds, IssueDate, Issuer, CancellationToken.None);
