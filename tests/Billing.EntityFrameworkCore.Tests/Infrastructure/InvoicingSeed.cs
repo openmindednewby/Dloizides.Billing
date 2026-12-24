@@ -8,6 +8,7 @@ public static class InvoicingSeed
     public static readonly DateOnly January1 = new(2027, 1, 1);
     public static readonly ChargeCode Item = ChargeCode.Unit("item");
     public static readonly VatTreatment Standard19 = new(VatTreatmentKind.Standard, 0.19m, null);
+    public static readonly TimeProvider AfterClose = new FixedClock(new DateTimeOffset(2027, 6, 1, 0, 0, 0, TimeSpan.Zero));
 
     public static async Task<Guid> AccountAsync(PostgresFixture postgres, AccountStatus status = AccountStatus.Active, string? billingEmail = "accounts@customer.example", VatTreatment? vat = null, DateOnly? activation = null, decimal? setup = null)
     {
@@ -38,7 +39,7 @@ public static class InvoicingSeed
     public static async Task<InvoiceDraft> DraftAsync(PostgresFixture postgres, Guid accountId, BillingMonth month)
     {
         await using var context = postgres.CreateContext();
-        var drafts = await new MonthCloseService(context, new RatingEngine()).DraftMonthAsync(month, CancellationToken.None);
+        var drafts = await new MonthCloseService(context, new RatingEngine(), AfterClose).DraftMonthAsync(month, CancellationToken.None);
         return drafts.Single(draft => draft.AccountId == accountId);
     }
 

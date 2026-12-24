@@ -29,7 +29,7 @@ public sealed class InvoiceIssueTests
         var notYetActive = await AccountAsync(_postgres, activation: new DateOnly(2027, 3, 1));
         await using var context = _postgres.CreateContext();
 
-        var drafts = await new MonthCloseService(context, new RatingEngine()).DraftMonthAsync(January, CancellationToken.None);
+        var drafts = await new MonthCloseService(context, new RatingEngine(), AfterClose).DraftMonthAsync(January, CancellationToken.None);
 
         Assert.Single(drafts, draft => draft.AccountId == active);
         Assert.Single(drafts, draft => draft.AccountId == incomplete);
@@ -45,7 +45,7 @@ public sealed class InvoiceIssueTests
         await DraftAsync(_postgres, accountId, January);
         await using var context = _postgres.CreateContext();
 
-        var secondRun = await new MonthCloseService(context, new RatingEngine()).DraftMonthAsync(January, CancellationToken.None);
+        var secondRun = await new MonthCloseService(context, new RatingEngine(), AfterClose).DraftMonthAsync(January, CancellationToken.None);
 
         Assert.DoesNotContain(secondRun, draft => draft.AccountId == accountId);
     }
@@ -125,7 +125,7 @@ public sealed class InvoiceIssueTests
         var failing = await AccountAsync(_postgres);
         var third = await AccountAsync(_postgres);
         await using var closeContext = _postgres.CreateContext();
-        var drafts = await new MonthCloseService(closeContext, new RatingEngine()).DraftMonthAsync(January, CancellationToken.None);
+        var drafts = await new MonthCloseService(closeContext, new RatingEngine(), AfterClose).DraftMonthAsync(January, CancellationToken.None);
         var draftIds = new[] { first, failing, third }.Select(accountId => drafts.Single(draft => draft.AccountId == accountId).Id).ToList();
 
         await using var context = _postgres.CreateContext(new FailIssuedInvoiceInsertInterceptor(failing));

@@ -35,7 +35,7 @@ public sealed class DocumentSeriesNumberingTests : IClassFixture<PostgresFixture
         }
 
         await using var closeContext = _postgres.CreateContext();
-        var drafts = (await new MonthCloseService(closeContext, new RatingEngine()).DraftMonthAsync(new BillingMonth(2027, 2), CancellationToken.None))
+        var drafts = (await new MonthCloseService(closeContext, new RatingEngine(), AfterClose).DraftMonthAsync(new BillingMonth(2027, 2), CancellationToken.None))
             .Where(draft => accountIds.Contains(draft.AccountId))
             .ToList();
 
