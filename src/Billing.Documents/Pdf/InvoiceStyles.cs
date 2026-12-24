@@ -1,5 +1,5 @@
-using MigraDocCore.DocumentObjectModel;
-using MigraDocCore.DocumentObjectModel.Tables;
+using MigraDoc.DocumentObjectModel;
+using MigraDoc.DocumentObjectModel.Tables;
 
 namespace Billing.Documents;
 
@@ -17,7 +17,7 @@ internal static class InvoiceStyles
 
     public static void Apply(Document document)
     {
-        var normal = document.Styles[StyleNames.Normal];
+        var normal = document.Styles[StyleNames.Normal] ?? throw new InvalidOperationException("MigraDoc document has no Normal style.");
         normal.Font.Name = InvoiceFontResolver.FamilyName;
         normal.Font.Size = 9.5;
         normal.Font.Color = Ink;

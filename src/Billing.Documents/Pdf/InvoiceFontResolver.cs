@@ -1,5 +1,5 @@
 using System.Collections.Frozen;
-using PdfSharpCore.Fonts;
+using PdfSharp.Fonts;
 
 namespace Billing.Documents;
 
@@ -12,9 +12,7 @@ internal sealed class InvoiceFontResolver : IFontResolver
 
     private static readonly Lazy<FrozenDictionary<string, byte[]>> Fonts = new(LoadFonts);
 
-    public string DefaultFontName => FamilyName;
-
-    public FontResolverInfo ResolveTypeface(string familyName, bool isBold, bool isItalic) => new(isBold ? BoldFace : RegularFace);
+    public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic) => new(bold ? BoldFace : RegularFace);
 
     public byte[] GetFont(string faceName) => Fonts.Value[faceName];
 

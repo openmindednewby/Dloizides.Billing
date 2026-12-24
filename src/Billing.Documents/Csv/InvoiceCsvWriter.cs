@@ -22,7 +22,7 @@ public static class InvoiceCsvWriter
         var mismatch = lines.FirstOrDefault(line => line.Charges.Sum(charge => charge.Amount) != line.Amount);
         if (mismatch is not null)
         {
-            throw new InvalidOperationException($"Invoice {invoiceNumber} line {mismatch.LineNumber}: its ledger rows do not sum to the line amount.");
+            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Invoice {invoiceNumber} line {mismatch.LineNumber}: its ledger rows do not sum to the line amount."));
         }
 
         var rows = lines.SelectMany(line => line.Charges.Select(charge => Row(invoiceNumber, line, charge)));

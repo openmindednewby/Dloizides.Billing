@@ -1,13 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
-using MigraDocCore.DocumentObjectModel;
-using MigraDocCore.Rendering;
-using PdfSharpCore.Fonts;
-using PdfSharpCore.Pdf;
+using MigraDoc.DocumentObjectModel;
+using MigraDoc.Rendering;
+using PdfSharp.Fonts;
+using PdfSharp.Pdf;
 
 namespace Billing.Documents;
 
-/// <summary>Renders the payment-slip invoice layout with MigraDocCore, byte-for-byte the same for the same invoice.</summary>
+/// <summary>Renders the payment-slip invoice with MigraDoc; the same invoice gives the same bytes.</summary>
 public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
 {
     static MigraDocInvoiceRenderer() => GlobalFontSettings.FontResolver = new InvoiceFontResolver();
@@ -16,7 +16,7 @@ public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
     public byte[] Render(InvoiceDocument invoice)
     {
         ArgumentNullException.ThrowIfNull(invoice);
-        var renderer = new PdfDocumentRenderer(unicode: true) { Document = Build(invoice), PdfDocument = new PdfDocument() };
+        var renderer = new PdfDocumentRenderer() { Document = Build(invoice), PdfDocument = new PdfDocument() };
         renderer.RenderDocument();
         return Save(renderer.PdfDocument, invoice);
     }
@@ -51,6 +51,6 @@ public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
         pdf.Internals.SecondDocumentID = documentId;
         using var stream = new MemoryStream();
         pdf.Save(stream, closeStream: false);
-        return StableFontSubsetNames.Apply(stream.ToArray());
+        return StablePdfIds.Apply(stream.ToArray(), invoice.Number);
     }
 }

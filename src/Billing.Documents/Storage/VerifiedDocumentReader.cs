@@ -10,7 +10,7 @@ public sealed class VerifiedDocumentReader
         _store = store;
     }
 
-    /// <summary>Returns the stored bytes, or throws <see cref="DocumentChecksumMismatchException"/> when they changed.</summary>
+    /// <summary>Returns the stored bytes; throws <see cref="DocumentChecksumMismatchException"/> if changed.</summary>
     public async Task<byte[]> ReadAsync(string key, string expectedSha256Hex, CancellationToken cancellationToken)
     {
         var content = await _store.ReadAsync(key, cancellationToken).ConfigureAwait(false);
