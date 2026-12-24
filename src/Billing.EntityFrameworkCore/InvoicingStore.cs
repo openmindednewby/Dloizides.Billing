@@ -36,16 +36,14 @@ internal sealed class InvoicingStore
         return warnings;
     }
 
-    public Task<List<BillingAccount>> AccountsWithoutDraftAsync(BillingMonth month, CancellationToken cancellationToken)
-    {
-        var lastDay = month.LastDay;
-        return _context.Accounts
-            .AsNoTracking()
-            .Where(account => account.Status != AccountStatus.Closed && account.ActivationDate <= lastDay)
-            .Where(account => !_context.InvoiceDrafts.Any(draft => draft.AccountId == account.AccountId && draft.Month == month))
+    public Task<List<BillingAccount>> AccountsWithoutDraftAsync(BillingMonth month, CancellationToken cancellationToken) =>
+        AccountsWithoutDraft(month).OrderBy(account => account.AccountId).ToListAsync(cancellationToken);
+
+    public Task<List<BillingAccount>> AccountsWithoutDraftAsync(BillingMonth month, IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken) =>
+        AccountsWithoutDraft(month)
+            .Where(account => accountIds.Contains(account.AccountId))
             .OrderBy(account => account.AccountId)
             .ToListAsync(cancellationToken);
-    }
 
     public IExecutionStrategy ExecutionStrategy() => _context.Database.CreateExecutionStrategy();
 
@@ -148,6 +146,15 @@ internal sealed class InvoicingStore
             RETURNING "Next" - 1 AS "Value"
             """).ToListAsync(cancellationToken);
         return taken.Single();
+    }
+
+    private IQueryable<BillingAccount> AccountsWithoutDraft(BillingMonth month)
+    {
+        var lastDay = month.LastDay;
+        return _context.Accounts
+            .AsNoTracking()
+            .Where(account => account.Status != AccountStatus.Closed && account.ActivationDate <= lastDay)
+            .Where(account => !_context.InvoiceDrafts.Any(draft => draft.AccountId == account.AccountId && draft.Month == month));
     }
 
     private static List<BillingMonth> CoveredMonths(DateOnly activation, IReadOnlyCollection<BillingMonth> issuedMonths)

@@ -36,14 +36,37 @@ public sealed class MonthCloseService
     /// <summary>Rates each account on its own and saves its draft; returns the drafts this run created and how many it skipped.</summary>
     public async Task<MonthCloseDraftCollection> DraftMonthAsync(BillingMonth month, CancellationToken cancellationToken)
     {
+        EnsureClosed(month);
+        var accounts = await _store.AccountsWithoutDraftAsync(month, cancellationToken);
+        var pass = await DraftEachAsync(month, accounts, cancellationToken);
+        return new MonthCloseDraftCollection(pass.Drafts, pass.Raced.Count);
+    }
+
+    /// <summary>Drafts only the given accounts by the same rules; unknown, not billable or already drafted ids are skipped.</summary>
+    public async Task<MonthCloseDraftCollection> DraftAccountsAsync(BillingMonth month, IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(accountIds);
+        EnsureClosed(month);
+        var wanted = accountIds.Distinct().ToList();
+        var accounts = await _store.AccountsWithoutDraftAsync(month, wanted, cancellationToken);
+        var pass = await DraftEachAsync(month, accounts, cancellationToken);
+        var found = accounts.Select(account => account.AccountId).ToHashSet();
+        var skipped = wanted.Where(id => !found.Contains(id)).Concat(pass.Raced).ToList();
+        return new MonthCloseDraftCollection(pass.Drafts, skipped);
+    }
+
+    private void EnsureClosed(BillingMonth month)
+    {
         if (UtcDay.Start(month.NextStart) > _clock.GetUtcNow().UtcDateTime)
         {
             throw new MonthNotClosedException(month);
         }
+    }
 
-        var accounts = await _store.AccountsWithoutDraftAsync(month, cancellationToken);
+    private async Task<DraftPass> DraftEachAsync(BillingMonth month, IReadOnlyList<BillingAccount> accounts, CancellationToken cancellationToken)
+    {
         var drafts = new List<InvoiceDraft>();
-        var skipped = 0;
+        var raced = new List<Guid>();
         var monthText = month.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         for (var done = 1; done <= accounts.Count; done++)
         {
@@ -57,7 +80,7 @@ public sealed class MonthCloseService
                 }
                 else
                 {
-                    skipped++;
+                    raced.Add(account.AccountId);
                 }
             }
 
@@ -67,11 +90,13 @@ public sealed class MonthCloseService
             }
         }
 
-        if (skipped > 0)
+        if (raced.Count > 0)
         {
-            LogSkipped(_logger, skipped, monthText, null);
+            LogSkipped(_logger, raced.Count, monthText, null);
         }
 
-        return new MonthCloseDraftCollection(drafts, skipped);
+        return new DraftPass(drafts, raced);
     }
+
+    private sealed record DraftPass(List<InvoiceDraft> Drafts, List<Guid> Raced);
 }
