@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Storage;
+
 namespace Billing.EntityFrameworkCore;
 
 /// <summary>Records a payment by hand; clearing the last overdue invoice lifts a non-payment hold.</summary>
@@ -16,7 +18,7 @@ public sealed class PaymentRecorder
         _clock = clock ?? TimeProvider.System;
     }
 
-    /// <summary>Records one payment and returns the invoice's open amount after it.</summary>
+    /// <summary>Records one payment once per operation id and returns the invoice's open amount after it.</summary>
     public async Task<PaymentResult> RecordAsync(PaymentRequest request, Actor recorder, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -35,7 +37,25 @@ public sealed class PaymentRecorder
             return new PaymentResult(PaymentOutcome.InvoiceNotFound);
         }
 
-        return await AccountTransaction.RunAsync(_invoicing, accountId, token => RecordLockedAsync(new PaymentWrite(request, recorder, accountId), token), cancellationToken);
+        var write = new PaymentWrite(request, recorder, accountId, request.OperationId ?? Guid.NewGuid());
+        return await AccountTransaction.RunAsync(
+            _invoicing,
+            accountId,
+            token => RecordLockedAsync(write, token),
+            token => StoredAsync(write.OperationId, token),
+            cancellationToken);
+    }
+
+    private async Task<ExecutionResult<PaymentResult>> StoredAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        if (await _store.PaymentByOperationAsync(operationId, cancellationToken) is not { } payment)
+        {
+            return new ExecutionResult<PaymentResult>(successful: false, result: new PaymentResult(PaymentOutcome.Recorded));
+        }
+
+        var open = await _store.OpenAmountAsync(payment.InvoiceId, cancellationToken);
+        var lifted = await _store.HoldEventExistsAsync(operationId, cancellationToken);
+        return new ExecutionResult<PaymentResult>(successful: true, result: new PaymentResult(PaymentOutcome.Recorded, open, lifted));
     }
 
     private async Task<PaymentResult> RecordLockedAsync(PaymentWrite write, CancellationToken cancellationToken)
@@ -43,6 +63,7 @@ public sealed class PaymentRecorder
         var now = _clock.GetUtcNow().UtcDateTime;
         _store.Add(new PaymentRecord
         {
+            OperationId = write.OperationId,
             InvoiceId = write.Request.InvoiceId,
             AccountId = write.AccountId,
             PaidOn = write.Request.PaidOn,
@@ -68,6 +89,7 @@ public sealed class PaymentRecorder
 
         var row = new AccessHoldEvent
         {
+            OperationId = write.OperationId,
             AccountId = write.AccountId,
             Kind = AccessHoldEventKind.Lifted,
             Reason = HoldReason.NonPayment,
@@ -79,5 +101,5 @@ public sealed class PaymentRecorder
         return true;
     }
 
-    private sealed record PaymentWrite(PaymentRequest Request, Actor Recorder, Guid AccountId);
+    private sealed record PaymentWrite(PaymentRequest Request, Actor Recorder, Guid AccountId, Guid OperationId);
 }

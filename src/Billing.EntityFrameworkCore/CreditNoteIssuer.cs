@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Storage;
+
 namespace Billing.EntityFrameworkCore;
 
 /// <summary>Issues numbered append-only credit notes, whole or part, never over what was invoiced.</summary>
@@ -29,7 +31,13 @@ public sealed class CreditNoteIssuer
             return new CreditNoteResult(CreditNoteOutcome.InvoiceNotFound);
         }
 
-        return await AccountTransaction.RunAsync(_invoicing, accountId, token => IssueLockedAsync(new CreditWrite(request, issueDate, issuer), token), cancellationToken);
+        var write = new CreditWrite(request, issueDate, issuer, request.OperationId ?? Guid.NewGuid());
+        return await AccountTransaction.RunAsync(
+            _invoicing,
+            accountId,
+            token => IssueLockedAsync(write, token),
+            token => StoredAsync(write.OperationId, token),
+            cancellationToken);
     }
 
     private static CreditPlan Plan(IssuedInvoice invoice, IReadOnlyDictionary<long, CreditedLine> credited, IReadOnlyList<CreditLineRequest>? requested)
@@ -73,6 +81,20 @@ public sealed class CreditNoteIssuer
         return new CreditPlan(Refusal: null, lines);
     }
 
+    private static CreditNoteTotals TotalsAfter(IssuedInvoice invoice, CreditedTotals before, IReadOnlyList<CreditNoteLine> lines)
+    {
+        var planned = CreditNoteMath.TotalsOfNets(lines.Select(line => line.Net), invoice.Vat);
+        var remainingVat = -(invoice.VatAmount + before.VatAmount);
+        var creditsLastNet = before.Net + planned.Net == -invoice.Net;
+        var vat = creditsLastNet ? remainingVat : Math.Max(planned.VatAmount, remainingVat);
+        return new CreditNoteTotals(planned.Net, vat, planned.Net + vat);
+    }
+
+    private async Task<ExecutionResult<CreditNoteResult>> StoredAsync(Guid operationId, CancellationToken cancellationToken) =>
+        await _store.CreditNoteByOperationAsync(operationId, cancellationToken) is { } note
+            ? new ExecutionResult<CreditNoteResult>(successful: true, result: new CreditNoteResult(CreditNoteOutcome.Issued, note))
+            : new ExecutionResult<CreditNoteResult>(successful: false, result: new CreditNoteResult(CreditNoteOutcome.InvoiceNotFound));
+
     private async Task<CreditNoteResult> IssueLockedAsync(CreditWrite write, CancellationToken cancellationToken)
     {
         var invoice = await _store.InvoiceWithLinesAsync(write.Request.InvoiceId, cancellationToken);
@@ -83,10 +105,17 @@ public sealed class CreditNoteIssuer
             return new CreditNoteResult(refused);
         }
 
-        var totals = CreditNoteMath.TotalsOfNets(plan.Lines.Select(line => line.Net), invoice.Vat);
+        var before = await _store.CreditedTotalsAsync(invoice.Id, cancellationToken);
+        var totals = TotalsAfter(invoice, before, plan.Lines);
+        if (before.Gross + totals.Gross < -invoice.Gross)
+        {
+            return new CreditNoteResult(CreditNoteOutcome.ExceedsInvoiced);
+        }
+
         var sequence = await _invoicing.TakeNumberAsync(_series, write.IssueDate.Year, cancellationToken);
         var note = new CreditNote
         {
+            OperationId = write.OperationId,
             Number = InvoicingStore.NumberOf(_series, write.IssueDate.Year, sequence),
             InvoiceId = invoice.Id,
             AccountId = invoice.AccountId,
@@ -104,7 +133,7 @@ public sealed class CreditNoteIssuer
         return new CreditNoteResult(CreditNoteOutcome.Issued, note);
     }
 
-    private sealed record CreditWrite(CreditNoteRequest Request, DateOnly IssueDate, Actor Issuer);
+    private sealed record CreditWrite(CreditNoteRequest Request, DateOnly IssueDate, Actor Issuer, Guid OperationId);
 
     private sealed record CreditPlan(CreditNoteOutcome? Refusal, IReadOnlyList<CreditNoteLine> Lines)
     {

@@ -40,6 +40,33 @@ internal sealed class MoneyStore
             .Select(group => new CreditedLine { InvoiceLineId = group.Key, Quantity = group.Sum(line => line.Quantity), Net = group.Sum(line => line.Net) })
             .ToDictionaryAsync(line => line.InvoiceLineId, cancellationToken);
 
+    public Task<PaymentRecord?> PaymentByOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        _context.PaymentRecords.AsNoTracking().SingleOrDefaultAsync(payment => payment.OperationId == operationId, cancellationToken);
+
+    public Task<CreditNote?> CreditNoteByOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        _context.CreditNotes
+            .AsNoTracking()
+            .Include(note => note.Lines.OrderBy(line => line.Position))
+            .SingleOrDefaultAsync(note => note.OperationId == operationId, cancellationToken);
+
+    public Task<bool> HoldEventExistsAsync(Guid operationId, CancellationToken cancellationToken) =>
+        _context.AccessHoldEvents.AnyAsync(row => row.OperationId == operationId, cancellationToken);
+
+    public async Task<CreditedTotals> CreditedTotalsAsync(long invoiceId, CancellationToken cancellationToken) =>
+        await _context.CreditNotes
+            .Where(note => note.InvoiceId == invoiceId)
+            .GroupBy(note => note.InvoiceId)
+            .Select(group => new CreditedTotals { Net = group.Sum(note => note.Net), VatAmount = group.Sum(note => note.VatAmount), Gross = group.Sum(note => note.Gross) })
+            .SingleOrDefaultAsync(cancellationToken)
+        ?? CreditedTotals.None;
+
+    public Task<List<string>> UnpaidNumbersDueOnOrBeforeAsync(Guid accountId, DateOnly lastDueDate, CancellationToken cancellationToken) =>
+        OpenInvoices()
+            .Where(invoice => invoice.AccountId == accountId && invoice.DueDate <= lastDueDate && invoice.Open > 0m)
+            .OrderBy(invoice => invoice.Id)
+            .Select(invoice => invoice.Number)
+            .ToListAsync(cancellationToken);
+
     public async Task<InvoiceBalance?> BalanceAsync(long invoiceId, CancellationToken cancellationToken)
     {
         var gross = await _context.IssuedInvoices

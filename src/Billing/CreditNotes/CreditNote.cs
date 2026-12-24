@@ -5,6 +5,8 @@ public sealed class CreditNote
 {
     public long Id { get; init; }
 
+    public required Guid OperationId { get; init; }
+
     public required string Number { get; init; }
 
     public required long InvoiceId { get; init; }

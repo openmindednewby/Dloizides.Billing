@@ -17,5 +17,7 @@ internal sealed class PaymentRecordConfiguration : IEntityTypeConfiguration<Paym
         builder.HasOne<IssuedInvoice>().WithMany().HasForeignKey(payment => payment.InvoiceId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<BillingAccount>().WithMany().HasForeignKey(payment => payment.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(payment => payment.InvoiceId);
+        builder.Property(payment => payment.OperationId).HasDefaultValueSql(LedgerMapping.NewOperationIdSql);
+        builder.HasIndex(payment => payment.OperationId).IsUnique();
     }
 }

@@ -5,6 +5,8 @@ public sealed class PaymentRecord
 {
     public long Id { get; init; }
 
+    public required Guid OperationId { get; init; }
+
     public required long InvoiceId { get; init; }
 
     public required Guid AccountId { get; init; }

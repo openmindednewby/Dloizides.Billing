@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Storage;
+
 namespace Billing.EntityFrameworkCore;
 
 /// <summary>Places, postpones and lifts a hold by hand: one hold event and one audit entry per change.</summary>
@@ -22,15 +24,27 @@ public sealed class AccessHoldService
 
     /// <summary>Places a manual hold; refused when the account is already on hold.</summary>
     public Task<HoldOutcome> PlaceAsync(Guid accountId, string reason, Actor actor, CancellationToken cancellationToken) =>
-        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Placed, HoldReason.Manual, reason, Until: null, actor), cancellationToken);
+        PlaceAsync(accountId, reason, actor, Guid.NewGuid(), cancellationToken);
+
+    /// <summary>Places a manual hold once per operation id; refused when the account is already on hold.</summary>
+    public Task<HoldOutcome> PlaceAsync(Guid accountId, string reason, Actor actor, Guid operationId, CancellationToken cancellationToken) =>
+        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Placed, HoldReason.Manual, reason, Until: null, actor, operationId), cancellationToken);
 
     /// <summary>Holds off the non-payment hold until the given day.</summary>
     public Task<HoldOutcome> PostponeAsync(Guid accountId, DateOnly until, string reason, Actor actor, CancellationToken cancellationToken) =>
-        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Postponed, HoldReason.NonPayment, reason, until, actor), cancellationToken);
+        PostponeAsync(accountId, until, reason, actor, Guid.NewGuid(), cancellationToken);
+
+    /// <summary>Holds off the non-payment hold until the given day, once per operation id.</summary>
+    public Task<HoldOutcome> PostponeAsync(Guid accountId, DateOnly until, string reason, Actor actor, Guid operationId, CancellationToken cancellationToken) =>
+        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Postponed, HoldReason.NonPayment, reason, until, actor, operationId), cancellationToken);
 
     /// <summary>Lifts the account's hold; refused when it is not on hold.</summary>
     public Task<HoldOutcome> LiftAsync(Guid accountId, string reason, Actor actor, CancellationToken cancellationToken) =>
-        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Lifted, HoldReason.Manual, reason, Until: null, actor), cancellationToken);
+        LiftAsync(accountId, reason, actor, Guid.NewGuid(), cancellationToken);
+
+    /// <summary>Lifts the account's hold once per operation id; refused when it is not on hold.</summary>
+    public Task<HoldOutcome> LiftAsync(Guid accountId, string reason, Actor actor, Guid operationId, CancellationToken cancellationToken) =>
+        ChangeAsync(new HoldChange(accountId, AccessHoldEventKind.Lifted, HoldReason.Manual, reason, Until: null, actor, operationId), cancellationToken);
 
     private static HoldOutcome? RefusalOf(AccessHoldEventKind kind, HoldState state) => kind switch
     {
@@ -51,8 +65,16 @@ public sealed class AccessHoldService
             return HoldOutcome.AccountNotFound;
         }
 
-        return await AccountTransaction.RunAsync(_invoicing, change.AccountId, token => ChangeLockedAsync(change, token), cancellationToken);
+        return await AccountTransaction.RunAsync(
+            _invoicing,
+            change.AccountId,
+            token => ChangeLockedAsync(change, token),
+            token => StoredAsync(change.OperationId, token),
+            cancellationToken);
     }
+
+    private async Task<ExecutionResult<HoldOutcome>> StoredAsync(Guid operationId, CancellationToken cancellationToken) =>
+        new(await _store.HoldEventExistsAsync(operationId, cancellationToken), HoldOutcome.Done);
 
     private async Task<HoldOutcome> ChangeLockedAsync(HoldChange change, CancellationToken cancellationToken)
     {
@@ -65,6 +87,7 @@ public sealed class AccessHoldService
 
         var row = new AccessHoldEvent
         {
+            OperationId = change.OperationId,
             AccountId = change.AccountId,
             Kind = change.Kind,
             Reason = change.Reason,
@@ -77,5 +100,5 @@ public sealed class AccessHoldService
         return HoldOutcome.Done;
     }
 
-    private sealed record HoldChange(Guid AccountId, AccessHoldEventKind Kind, HoldReason Reason, string Note, DateOnly? Until, Actor Actor);
+    private sealed record HoldChange(Guid AccountId, AccessHoldEventKind Kind, HoldReason Reason, string Note, DateOnly? Until, Actor Actor, Guid OperationId);
 }

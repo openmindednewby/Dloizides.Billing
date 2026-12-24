@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -42,7 +43,7 @@ public sealed class DunningService
         var today = DateOnly.FromDateTime(now);
         var unpaid = await _store.UnpaidDueOnOrBeforeAsync(today.AddDays(-FirstReminderDays), cancellationToken);
         var reminders = await SendRemindersAsync(unpaid, today, now, cancellationToken);
-        var holds = await PlaceHoldsAsync(unpaid, today, now, cancellationToken);
+        var holds = await PlaceHoldsAsync(unpaid, today, cancellationToken);
         return new DunningRun(reminders, holds);
     }
 
@@ -75,20 +76,20 @@ public sealed class DunningService
         return count;
     }
 
-    private async Task<int> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, DateTime now, CancellationToken cancellationToken)
+    private async Task<int> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, CancellationToken cancellationToken)
     {
         var lastHoldDue = today.AddDays(-HoldDays);
         var overdueByAccount = unpaid.Where(invoice => invoice.DueDate <= lastHoldDue).GroupBy(invoice => invoice.AccountId);
         var placed = 0;
         foreach (var account in overdueByAccount)
         {
-            if (!await _store.AutoBlockOnAsync(account.Key, today, cancellationToken))
-            {
-                continue;
-            }
-
-            var note = $"overdue: {string.Join(", ", account.Select(invoice => invoice.Number))}";
-            if (await AccountTransaction.RunAsync(_invoicing, account.Key, token => PlaceLockedAsync(account.Key, note, now, token), cancellationToken))
+            var operationId = Guid.NewGuid();
+            if (await AccountTransaction.RunAsync(
+                    _invoicing,
+                    account.Key,
+                    token => PlaceLockedAsync(account.Key, operationId, token),
+                    async token => new ExecutionResult<bool>(await _store.HoldEventExistsAsync(operationId, token), result: true),
+                    cancellationToken))
             {
                 placed++;
             }
@@ -97,10 +98,18 @@ public sealed class DunningService
         return placed;
     }
 
-    private async Task<bool> PlaceLockedAsync(Guid accountId, string note, DateTime now, CancellationToken cancellationToken)
+    private async Task<bool> PlaceLockedAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken)
     {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var today = DateOnly.FromDateTime(now);
+        var overdue = await _store.UnpaidNumbersDueOnOrBeforeAsync(accountId, today.AddDays(-HoldDays), cancellationToken);
+        if (overdue.Count == 0 || !await _store.AutoBlockOnAsync(accountId, today, cancellationToken))
+        {
+            return false;
+        }
+
         var state = await _store.HoldStateAsync(accountId, now, cancellationToken);
-        if (state.Active || state.IsPostponedOn(DateOnly.FromDateTime(now)))
+        if (state.Active || state.IsPostponedOn(today))
         {
             return false;
         }
@@ -110,7 +119,8 @@ public sealed class DunningService
             AccountId = accountId,
             Kind = AccessHoldEventKind.Placed,
             Reason = HoldReason.NonPayment,
-            Note = note,
+            OperationId = operationId,
+            Note = $"overdue: {string.Join(", ", overdue)}",
             Actor = SystemActor,
             AtUtc = now,
         };

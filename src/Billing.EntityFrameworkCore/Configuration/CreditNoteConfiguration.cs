@@ -23,5 +23,7 @@ internal sealed class CreditNoteConfiguration : IEntityTypeConfiguration<CreditN
         builder.HasOne<BillingAccount>().WithMany().HasForeignKey(note => note.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(note => note.Number).IsUnique();
         builder.HasIndex(note => note.InvoiceId);
+        builder.Property(note => note.OperationId).HasDefaultValueSql(LedgerMapping.NewOperationIdSql);
+        builder.HasIndex(note => note.OperationId).IsUnique();
     }
 }

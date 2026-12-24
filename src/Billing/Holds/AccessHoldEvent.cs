@@ -5,6 +5,8 @@ public sealed class AccessHoldEvent
 {
     public long Id { get; init; }
 
+    public required Guid OperationId { get; init; }
+
     public required Guid AccountId { get; init; }
 
     public required AccessHoldEventKind Kind { get; init; }

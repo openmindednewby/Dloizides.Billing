@@ -48,6 +48,11 @@ namespace Billing.EntityFrameworkCore.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid>("OperationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -72,6 +77,9 @@ namespace Billing.EntityFrameworkCore.Migrations
                         });
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique();
 
                     b.HasIndex("AccountId", "Id");
 
@@ -192,6 +200,11 @@ namespace Billing.EntityFrameworkCore.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("OperationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -227,6 +240,9 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("OperationId")
                         .IsUnique();
 
                     b.ToTable("CreditNotes", "billing");
@@ -479,6 +495,11 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.Property<long>("InvoiceId")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid>("OperationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
                     b.Property<DateOnly>("PaidOn")
                         .HasColumnType("date");
 
@@ -510,6 +531,9 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.HasIndex("AccountId");
 
                     b.HasIndex("InvoiceId");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique();
 
                     b.ToTable("PaymentRecords", "billing");
                 });
