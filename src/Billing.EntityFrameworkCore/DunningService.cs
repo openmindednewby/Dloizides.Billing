@@ -1,0 +1,120 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Billing.EntityFrameworkCore;
+
+/// <summary>Daily dunning: reminders at due + 7 and + 14, a non-payment hold at due + 30.</summary>
+public sealed class DunningService
+{
+    public const int FirstReminderDays = 7;
+    public const int SecondReminderDays = 14;
+    public const int HoldDays = 30;
+    public static readonly Actor SystemActor = new("system", Guid.Empty);
+
+    private const int ProgressEvery = 100;
+
+    private static readonly Action<ILogger, int, int, Exception?> LogProgress = LoggerMessage.Define<int, int>(
+        LogLevel.Information,
+        new EventId(7421, "DunningProgress"),
+        "Dunning checked {Done} of {Total} unpaid invoices");
+
+    private readonly InvoicingStore _invoicing;
+    private readonly MoneyStore _store;
+    private readonly HoldJournal _journal;
+    private readonly IDunningReminderSender _sender;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<DunningService> _logger;
+
+    public DunningService(BillingDbContext context, IDunningReminderSender sender, IBillingAuditWriter audit, TimeProvider? clock = null, ILogger<DunningService>? logger = null)
+    {
+        _invoicing = new InvoicingStore(context);
+        _store = new MoneyStore(context);
+        _journal = new HoldJournal(_store, audit);
+        _sender = sender;
+        _clock = clock ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<DunningService>.Instance;
+    }
+
+    /// <summary>Runs for today; a missed day catches up, a second run on one day does nothing new.</summary>
+    public async Task<DunningRun> RunAsync(CancellationToken cancellationToken)
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var today = DateOnly.FromDateTime(now);
+        var unpaid = await _store.UnpaidDueOnOrBeforeAsync(today.AddDays(-FirstReminderDays), cancellationToken);
+        var reminders = await SendRemindersAsync(unpaid, today, now, cancellationToken);
+        var holds = await PlaceHoldsAsync(unpaid, today, now, cancellationToken);
+        return new DunningRun(reminders, holds);
+    }
+
+    private static int StageOn(DateOnly dueDate, DateOnly today) =>
+        today.DayNumber - dueDate.DayNumber >= SecondReminderDays ? SecondReminderDays : FirstReminderDays;
+
+    private async Task<int> SendRemindersAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, DateTime now, CancellationToken cancellationToken)
+    {
+        var sent = (await _store.SentRemindersAsync(unpaid.Select(invoice => invoice.Id).ToList(), cancellationToken))
+            .ToLookup(row => row.InvoiceId, row => row.DaysAfterDue);
+        var count = 0;
+        for (var index = 0; index < unpaid.Count; index++)
+        {
+            var invoice = unpaid[index];
+            var stage = StageOn(invoice.DueDate, today);
+            if (!sent[invoice.Id].Any(days => days >= stage))
+            {
+                await _sender.SendAsync(new DunningReminder(invoice.AccountId, invoice.Id, invoice.Number, invoice.DueDate, stage, invoice.Open), cancellationToken);
+                _store.Add(new SentReminder { InvoiceId = invoice.Id, AccountId = invoice.AccountId, DaysAfterDue = stage, SentAtUtc = now });
+                await _store.SaveAsync(cancellationToken);
+                count++;
+            }
+
+            if ((index + 1) % ProgressEvery == 0)
+            {
+                LogProgress(_logger, index + 1, unpaid.Count, null);
+            }
+        }
+
+        return count;
+    }
+
+    private async Task<int> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, DateTime now, CancellationToken cancellationToken)
+    {
+        var lastHoldDue = today.AddDays(-HoldDays);
+        var overdueByAccount = unpaid.Where(invoice => invoice.DueDate <= lastHoldDue).GroupBy(invoice => invoice.AccountId);
+        var placed = 0;
+        foreach (var account in overdueByAccount)
+        {
+            if (!await _store.AutoBlockOnAsync(account.Key, today, cancellationToken))
+            {
+                continue;
+            }
+
+            var note = $"overdue: {string.Join(", ", account.Select(invoice => invoice.Number))}";
+            if (await AccountTransaction.RunAsync(_invoicing, account.Key, token => PlaceLockedAsync(account.Key, note, now, token), cancellationToken))
+            {
+                placed++;
+            }
+        }
+
+        return placed;
+    }
+
+    private async Task<bool> PlaceLockedAsync(Guid accountId, string note, DateTime now, CancellationToken cancellationToken)
+    {
+        var state = await _store.HoldStateAsync(accountId, now, cancellationToken);
+        if (state.Active || state.IsPostponedOn(DateOnly.FromDateTime(now)))
+        {
+            return false;
+        }
+
+        var row = new AccessHoldEvent
+        {
+            AccountId = accountId,
+            Kind = AccessHoldEventKind.Placed,
+            Reason = HoldReason.NonPayment,
+            Note = note,
+            Actor = SystemActor,
+            AtUtc = now,
+        };
+        await _journal.AppendAsync(state, row, cancellationToken);
+        return true;
+    }
+}

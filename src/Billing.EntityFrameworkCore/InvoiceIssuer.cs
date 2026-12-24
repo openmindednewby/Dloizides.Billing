@@ -1,4 +1,3 @@
-using System.Globalization;
 using Billing.Rating;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -144,7 +143,7 @@ public sealed class InvoiceIssuer
         }
 
         var sequence = await _store.TakeNumberAsync(_series, request.IssueDate.Year, cancellationToken);
-        var number = string.Create(CultureInfo.InvariantCulture, $"{_series}-{request.IssueDate.Year}-{sequence:D4}");
+        var number = InvoicingStore.NumberOf(_series, request.IssueDate.Year, sequence);
         var invoice = Freeze(draft, period, vat, request, number);
         draft.IssuedInvoiceNumber = invoice.Number;
         await _store.AddIssuedAsync(invoice, cancellationToken);

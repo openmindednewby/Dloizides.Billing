@@ -1,3 +1,4 @@
+using System.Globalization;
 using Billing.Rating;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -15,6 +16,9 @@ internal sealed class InvoicingStore
     {
         _context = context;
     }
+
+    public static string NumberOf(string series, int year, int sequence) =>
+        string.Create(CultureInfo.InvariantCulture, $"{series}-{year}-{sequence:D4}");
 
     public static IReadOnlyList<DraftWarning> WarningsFor(BillingAccount account)
     {
