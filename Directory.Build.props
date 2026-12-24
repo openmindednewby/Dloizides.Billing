@@ -19,9 +19,9 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Generic metered billing: accounts, price schedules, append-only usage and seat ledgers, rating. Charge kinds are one-off, per period, per unit and per seat-day; the consuming product supplies its own codes.</Description>
 
-    <Version>0.2.1</Version>
-    <AssemblyVersion>0.2.1.0</AssemblyVersion>
-    <FileVersion>0.2.1.0</FileVersion>
+    <Version>0.3.0</Version>
+    <AssemblyVersion>0.3.0.0</AssemblyVersion>
+    <FileVersion>0.3.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
