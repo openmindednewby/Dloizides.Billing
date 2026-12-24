@@ -1,5 +1,6 @@
 using Billing.EntityFrameworkCore.Tests.Infrastructure;
 using Billing.Rating;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using static Billing.EntityFrameworkCore.Tests.Infrastructure.InvoicingSeed;
 
@@ -95,5 +96,30 @@ public sealed class InvoiceReviewFixTests
 
         Assert.DoesNotContain(drafts, draft => draft.AccountId == raced);
         Assert.Single(drafts, draft => draft.AccountId == other);
+        Assert.Equal(1, drafts.Skipped);
+    }
+
+    [Fact]
+    public async Task DraftMonthAsync_WhenDraftIdCollides_ThrowsDbUpdateException()
+    {
+        var existing = await DraftAsync(_postgres, await AccountAsync(_postgres), February);
+        var colliding = await AccountAsync(_postgres);
+        await using var context = _postgres.CreateContext(new AlterDraftInterceptor(colliding, entry => entry.Property(draft => draft.Id).CurrentValue = existing.Id));
+
+        var close = () => new MonthCloseService(context, new RatingEngine(), AfterClose).DraftMonthAsync(January, CancellationToken.None);
+
+        await Assert.ThrowsAsync<DbUpdateException>(close);
+    }
+
+    [Fact]
+    public async Task DraftMonthAsync_WhenDraftAccountIsUnknown_ThrowsDbUpdateException()
+    {
+        var accountId = await AccountAsync(_postgres);
+        var unknownAccount = Guid.Parse("0f0e0d0c-0b0a-4908-8706-050403020100");
+        await using var context = _postgres.CreateContext(new AlterDraftInterceptor(accountId, entry => entry.Property(draft => draft.AccountId).CurrentValue = unknownAccount));
+
+        var close = () => new MonthCloseService(context, new RatingEngine(), AfterClose).DraftMonthAsync(January, CancellationToken.None);
+
+        await Assert.ThrowsAsync<DbUpdateException>(close);
     }
 }

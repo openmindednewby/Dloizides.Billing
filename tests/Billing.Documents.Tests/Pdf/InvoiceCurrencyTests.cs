@@ -7,22 +7,22 @@ public sealed class InvoiceCurrencyTests
     [Fact]
     public void Render_WithEuroInvoice_ShowsEuroSignAndName()
     {
-        var invoice = SampleInvoices.Example2() with { Currency = "EUR" };
+        var invoice = SampleInvoices.Example2() with { Currency = "EUR", Total = 4321.09m };
 
         var text = TextOf(new MigraDocInvoiceRenderer().Render(invoice));
 
-        Assert.Contains("€25,287.50", text, StringComparison.Ordinal);
+        Assert.Contains("€4,321.09", text, StringComparison.Ordinal);
         Assert.Contains("Allamountsineuro(EUR)", text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Render_WithUnmappedCurrency_ShowsCodeNotCultureSymbol()
     {
-        var invoice = SampleInvoices.Example2() with { Currency = "USD" };
+        var invoice = SampleInvoices.Example2() with { Currency = "USD", Total = 4321.09m };
 
         var text = TextOf(new MigraDocInvoiceRenderer().Render(invoice));
 
-        Assert.Contains("USD25,287.50", text, StringComparison.Ordinal);
+        Assert.Contains("USD4,321.09", text, StringComparison.Ordinal);
         Assert.Contains("AllamountsinUSD", text, StringComparison.Ordinal);
     }
 
