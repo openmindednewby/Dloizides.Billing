@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <None Include="Fonts\LICENSE-DejaVu.txt" Pack="true" PackagePath="licenses\" />
   </ItemGroup>
 
 </Project>

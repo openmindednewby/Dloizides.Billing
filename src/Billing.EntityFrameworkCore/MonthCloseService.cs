@@ -1,3 +1,4 @@
+using System.Globalization;
 using Billing.Rating;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,7 +15,11 @@ public sealed class MonthCloseService
         new EventId(7401, "MonthCloseProgress"),
         "Month close {Done}/{Total} accounts for {Month}");
 
-    private readonly BillingDbContext _context;
+    private static readonly Action<ILogger, int, string, Exception?> LogSkipped = LoggerMessage.Define<int, string>(
+        LogLevel.Warning,
+        new EventId(7402, "MonthCloseSkipped"),
+        "Month close skipped {Skipped} accounts for {Month}: another run drafted them first");
+
     private readonly IRatingEngine _engine;
     private readonly InvoicingStore _store;
     private readonly TimeProvider _clock;
@@ -22,7 +27,6 @@ public sealed class MonthCloseService
 
     public MonthCloseService(BillingDbContext context, IRatingEngine engine, TimeProvider? clock = null, ILogger<MonthCloseService>? logger = null)
     {
-        _context = context;
         _engine = engine;
         _store = new InvoicingStore(context);
         _clock = clock ?? TimeProvider.System;
@@ -32,29 +36,40 @@ public sealed class MonthCloseService
     /// <summary>Rates each account on its own and saves its draft; returns only the drafts this run created.</summary>
     public async Task<IReadOnlyList<InvoiceDraft>> DraftMonthAsync(BillingMonth month, CancellationToken cancellationToken)
     {
-        if (InvoicingStore.UtcStart(month.NextStart) > _clock.GetUtcNow().UtcDateTime)
+        if (UtcDay.Start(month.NextStart) > _clock.GetUtcNow().UtcDateTime)
         {
             throw new MonthNotClosedException(month);
         }
 
         var accounts = await _store.AccountsWithoutDraftAsync(month, cancellationToken);
         var drafts = new List<InvoiceDraft>();
-        var monthText = month.Start.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+        var skipped = 0;
+        var monthText = month.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         for (var done = 1; done <= accounts.Count; done++)
         {
             var account = accounts[done - 1];
             if (await _store.RatingInputAsync(account, month, cancellationToken) is { } input)
             {
                 var draft = InvoiceDraft.From(_engine.Rate(input), InvoicingStore.WarningsFor(account));
-                _context.InvoiceDrafts.Add(draft);
-                await _context.SaveChangesAsync(cancellationToken);
-                drafts.Add(draft);
+                if (await _store.TryAddDraftAsync(draft, cancellationToken))
+                {
+                    drafts.Add(draft);
+                }
+                else
+                {
+                    skipped++;
+                }
             }
 
             if (done % ProgressEvery == 0 || done == accounts.Count)
             {
                 LogProgress(_logger, done, accounts.Count, monthText, null);
             }
+        }
+
+        if (skipped > 0)
+        {
+            LogSkipped(_logger, skipped, monthText, null);
         }
 
         return drafts;

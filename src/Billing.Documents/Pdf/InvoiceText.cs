@@ -10,14 +10,14 @@ internal static class InvoiceText
     private const string DateFormat = "d MMM yyyy";
     private const decimal Percent = 100m;
 
-    private static readonly FrozenDictionary<string, RegionInfo> RegionsByCurrency = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
-        .Select(culture => new RegionInfo(culture.Name))
-        .GroupBy(region => region.ISOCurrencySymbol, StringComparer.Ordinal)
-        .ToFrozenDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    private static readonly FrozenDictionary<string, CurrencyName> Currencies = new Dictionary<string, CurrencyName>(StringComparer.Ordinal)
+    {
+        ["EUR"] = new("\u20ac", "euro"),
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
     public static string Money(decimal amount, string currency)
     {
-        var symbol = RegionsByCurrency.TryGetValue(currency, out var region) ? region.CurrencySymbol : currency + " ";
+        var symbol = Currencies.TryGetValue(currency, out var name) ? name.Symbol : currency + " ";
         var sign = amount < 0 ? "-" : string.Empty;
         return sign + symbol + Math.Abs(amount).ToString(MoneyFormat, CultureInfo.InvariantCulture);
     }
@@ -32,10 +32,12 @@ internal static class InvoiceText
             : Date(from) + " - " + Date(to);
 
     public static string CurrencyNote(string currency) =>
-        RegionsByCurrency.TryGetValue(currency, out var region)
-            ? $"All amounts in {region.CurrencyEnglishName.ToLowerInvariant()} ({currency})"
+        Currencies.TryGetValue(currency, out var name)
+            ? $"All amounts in {name.EnglishName} ({currency})"
             : $"All amounts in {currency}";
 
     public static string VatLabel(InvoiceDocument invoice) =>
         invoice.VatText ?? string.Create(CultureInfo.InvariantCulture, $"VAT {invoice.VatRate * Percent:0.##}% on {Money(invoice.Subtotal, invoice.Currency)}");
+
+    private sealed record CurrencyName(string Symbol, string EnglishName);
 }

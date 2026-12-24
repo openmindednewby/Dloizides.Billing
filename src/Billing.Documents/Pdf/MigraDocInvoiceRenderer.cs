@@ -10,7 +10,7 @@ namespace Billing.Documents;
 /// <summary>Renders the payment-slip invoice with MigraDoc; the same invoice gives the same bytes.</summary>
 public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
 {
-    static MigraDocInvoiceRenderer() => GlobalFontSettings.FontResolver = new InvoiceFontResolver();
+    static MigraDocInvoiceRenderer() => GlobalFontSettings.FontResolver ??= new InvoiceFontResolver();
 
     /// <inheritdoc/>
     public byte[] Render(InvoiceDocument invoice)

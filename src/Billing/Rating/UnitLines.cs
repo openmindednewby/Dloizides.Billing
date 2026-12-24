@@ -8,6 +8,7 @@ internal static class UnitLines
         var endUtc = UtcDay.Start(input.Month.NextStart);
         return input.UsageEvents
             .Where(usage => usage.Code.Kind == ChargeKind.PerUnit && usage.OccurredAtUtc >= fromUtc && usage.OccurredAtUtc < endUtc)
+            .OrderBy(usage => usage.Id)
             .GroupBy(usage => new UnitBucket(BillingMonth.Of(usage.OccurredAtUtc), usage.Code, usage.UnitPriceInForce))
             .Select(bucket => new RatedLine
             {

@@ -8,4 +8,5 @@ public enum IssueOutcome
     MissingDetails,
     NotFound,
     Failed,
+    Covered,
 }

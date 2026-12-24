@@ -20,6 +20,8 @@ public sealed class BillingDbContext : DbContext
 
     public DbSet<SeatChange> SeatChanges => Set<SeatChange>();
 
+    public DbSet<BillingSetting> BillingSettings => Set<BillingSetting>();
+
     public DbSet<InvoiceDraft> InvoiceDrafts => Set<InvoiceDraft>();
 
     public DbSet<IssuedInvoice> IssuedInvoices => Set<IssuedInvoice>();

@@ -1,5 +1,7 @@
 using Billing.Rating;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Billing.EntityFrameworkCore;
 
@@ -28,8 +30,6 @@ internal sealed class InvoicingStore
         return warnings;
     }
 
-    public static DateTime UtcStart(DateOnly day) => day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-
     public Task<List<BillingAccount>> AccountsWithoutDraftAsync(BillingMonth month, CancellationToken cancellationToken)
     {
         var lastDay = month.LastDay;
@@ -39,6 +39,45 @@ internal sealed class InvoicingStore
             .Where(account => !_context.InvoiceDrafts.Any(draft => draft.AccountId == account.AccountId && draft.Month == month))
             .OrderBy(account => account.AccountId)
             .ToListAsync(cancellationToken);
+    }
+
+    public IExecutionStrategy ExecutionStrategy() => _context.Database.CreateExecutionStrategy();
+
+    public void ForgetTracked() => _context.ChangeTracker.Clear();
+
+    public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        _context.Database.BeginTransactionAsync(cancellationToken);
+
+    public Task<Guid?> DraftAccountIdAsync(long draftId, CancellationToken cancellationToken) =>
+        _context.InvoiceDrafts
+            .Where(row => row.Id == draftId)
+            .Select(row => (Guid?)row.AccountId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<InvoiceDraft> DraftAsync(long draftId, CancellationToken cancellationToken) =>
+        _context.InvoiceDrafts.SingleAsync(row => row.Id == draftId, cancellationToken);
+
+    public Task SaveAsync(CancellationToken cancellationToken) => _context.SaveChangesAsync(cancellationToken);
+
+    public Task AddIssuedAsync(IssuedInvoice invoice, CancellationToken cancellationToken)
+    {
+        _context.IssuedInvoices.Add(invoice);
+        return _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryAddDraftAsync(InvoiceDraft draft, CancellationToken cancellationToken)
+    {
+        var entry = _context.InvoiceDrafts.Add(draft);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            entry.State = EntityState.Detached;
+            return false;
+        }
     }
 
     public Task<BillingAccount> AccountAsync(Guid accountId, CancellationToken cancellationToken) =>
@@ -67,23 +106,27 @@ internal sealed class InvoicingStore
             return null;
         }
 
-        var endUtc = UtcStart(month.NextStart);
+        var endUtc = UtcDay.Start(month.NextStart);
         var billedLines = _context.IssuedInvoices
             .Where(invoice => invoice.AccountId == account.AccountId)
             .SelectMany(invoice => invoice.Lines);
         var unbilledUsage = _context.UsageEvents
             .Where(row => row.AccountId == account.AccountId && row.OccurredAtUtc < endUtc)
-            .Where(row => !billedLines.Any(line => line.Code == row.Code && line.LedgerRowIds.Contains(row.Id)));
+            .Where(row => !billedLines.Any(line => line.Code == row.Code && line.LedgerRowIds.Contains(row.Id)))
+            .OrderBy(row => row.Id);
 
         return new RatingInput
         {
             AccountId = account.AccountId,
             Month = month,
             ActivationDate = account.ActivationDate,
-            Prices = await _context.PriceSchedules.Where(price => price.AccountId == account.AccountId).ToListAsync(cancellationToken),
-            Settings = [],
+            Prices = await _context.PriceSchedules.Where(price => price.AccountId == account.AccountId).OrderBy(price => price.Id).ToListAsync(cancellationToken),
+            Settings = await _context.BillingSettings
+                .Where(setting => setting.Scope == SettingScope.Global || setting.AccountId == account.AccountId)
+                .OrderBy(setting => setting.Id)
+                .ToListAsync(cancellationToken),
             UsageEvents = await unbilledUsage.ToListAsync(cancellationToken),
-            SeatChanges = await _context.SeatChanges.Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).ToListAsync(cancellationToken),
+            SeatChanges = await _context.SeatChanges.Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).OrderBy(row => row.Id).ToListAsync(cancellationToken),
             Holds = [],
             InvoicedMonths = invoiced,
             Vat = account.Vat,

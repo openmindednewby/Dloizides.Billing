@@ -68,5 +68,5 @@ public sealed class InvoiceDraft
         && drafted.From == rated.From
         && drafted.To == rated.To
         && drafted.Net == rated.Net
-        && drafted.LedgerRowIds.SequenceEqual(rated.LedgerRowIds);
+        && drafted.LedgerRowIds.Order().SequenceEqual(rated.LedgerRowIds.Order());
 }

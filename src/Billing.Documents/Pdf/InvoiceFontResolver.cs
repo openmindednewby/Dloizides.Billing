@@ -3,8 +3,10 @@ using PdfSharp.Fonts;
 
 namespace Billing.Documents;
 
-internal sealed class InvoiceFontResolver : IFontResolver
+/// <summary>Resolves the embedded DejaVu Sans invoice faces; other families go to the host's resolver when one is given.</summary>
+public sealed class InvoiceFontResolver : IFontResolver
 {
+    /// <summary>The font family the invoice styles use.</summary>
     public const string FamilyName = "DejaVu Sans";
 
     private const string RegularFace = "DejaVuSans";
@@ -12,9 +14,25 @@ internal sealed class InvoiceFontResolver : IFontResolver
 
     private static readonly Lazy<FrozenDictionary<string, byte[]>> Fonts = new(LoadFonts);
 
-    public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic) => new(bold ? BoldFace : RegularFace);
+    private readonly IFontResolver? _fallback;
 
-    public byte[] GetFont(string faceName) => Fonts.Value[faceName];
+    /// <summary>A resolver for the invoice fonts that hands every other family to <paramref name="fallback"/>.</summary>
+    public InvoiceFontResolver(IFontResolver? fallback = null)
+    {
+        _fallback = fallback;
+    }
+
+    /// <inheritdoc/>
+    public FontResolverInfo? ResolveTypeface(string familyName, bool bold, bool italic) =>
+        _fallback is not null && !string.Equals(familyName, FamilyName, StringComparison.OrdinalIgnoreCase)
+            ? _fallback.ResolveTypeface(familyName, bold, italic) ?? InvoiceFace(bold)
+            : InvoiceFace(bold);
+
+    /// <inheritdoc/>
+    public byte[]? GetFont(string faceName) =>
+        Fonts.Value.TryGetValue(faceName, out var font) ? font : _fallback?.GetFont(faceName);
+
+    private static FontResolverInfo InvoiceFace(bool bold) => new(bold ? BoldFace : RegularFace);
 
     private static FrozenDictionary<string, byte[]> LoadFonts() =>
         new[] { RegularFace, BoldFace }.ToFrozenDictionary(face => face, LoadFont, StringComparer.Ordinal);

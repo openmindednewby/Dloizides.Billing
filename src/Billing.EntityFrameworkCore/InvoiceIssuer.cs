@@ -2,32 +2,39 @@ using System.Globalization;
 using Billing.Rating;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Billing.EntityFrameworkCore;
 
 /// <summary>Issues drafts as numbered, append-only invoices; one transaction per invoice, numbers gap-free per series and year.</summary>
 public sealed class InvoiceIssuer
 {
-    public const string DefaultSeries = "FR";
+    public const string DefaultSeries = "INV";
     public const int PaymentTermDays = 30;
 
-    private readonly BillingDbContext _context;
+    private static readonly Action<ILogger, long, Exception?> LogIssueFailed = LoggerMessage.Define<long>(
+        LogLevel.Error,
+        new EventId(7411, "InvoiceIssueFailed"),
+        "Issuing draft {DraftId} failed; no invoice number was used");
+
     private readonly IRatingEngine _engine;
     private readonly InvoicingStore _store;
     private readonly string _series;
+    private readonly ILogger<InvoiceIssuer> _logger;
 
     public InvoiceIssuer(BillingDbContext context, IRatingEngine engine)
         : this(context, engine, DefaultSeries)
     {
     }
 
-    public InvoiceIssuer(BillingDbContext context, IRatingEngine engine, string series)
+    public InvoiceIssuer(BillingDbContext context, IRatingEngine engine, string series, ILogger<InvoiceIssuer>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(series);
-        _context = context;
         _engine = engine;
         _store = new InvoicingStore(context);
         _series = series;
+        _logger = logger ?? NullLogger<InvoiceIssuer>.Instance;
     }
 
     /// <summary>Issues one draft; a stale draft is re-rated and returned instead, a failed write leaves no number used.</summary>
@@ -35,14 +42,15 @@ public sealed class InvoiceIssuer
     {
         try
         {
-            return await _context.Database.CreateExecutionStrategy().ExecuteAsync(
+            return await _store.ExecutionStrategy().ExecuteAsync(
                 new IssueRequest(draftId, issueDate, issuer),
                 (_, request, token) => IssueInTransactionAsync(request, token),
                 (_, request, token) => VerifyIssuedAsync(request, token),
                 cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception)
         {
+            LogIssueFailed(_logger, draftId, exception);
             return new IssueResult(draftId, IssueOutcome.Failed);
         }
     }
@@ -89,7 +97,7 @@ public sealed class InvoiceIssuer
 
     private async Task<ExecutionResult<IssueResult>> VerifyIssuedAsync(IssueRequest request, CancellationToken cancellationToken)
     {
-        _context.ChangeTracker.Clear();
+        _store.ForgetTracked();
         var issued = await _store.IssuedForDraftAsync(request.DraftId, cancellationToken);
         return issued is null
             ? new ExecutionResult<IssueResult>(successful: false, result: new IssueResult(request.DraftId, IssueOutcome.Failed))
@@ -98,19 +106,16 @@ public sealed class InvoiceIssuer
 
     private async Task<IssueResult> IssueInTransactionAsync(IssueRequest request, CancellationToken cancellationToken)
     {
-        _context.ChangeTracker.Clear();
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        var accountId = await _context.InvoiceDrafts
-            .Where(row => row.Id == request.DraftId)
-            .Select(row => (Guid?)row.AccountId)
-            .SingleOrDefaultAsync(cancellationToken);
+        _store.ForgetTracked();
+        await using var transaction = await _store.BeginTransactionAsync(cancellationToken);
+        var accountId = await _store.DraftAccountIdAsync(request.DraftId, cancellationToken);
         if (accountId is not { } lockedAccount)
         {
             return new IssueResult(request.DraftId, IssueOutcome.NotFound);
         }
 
         await _store.LockAccountAsync(lockedAccount, cancellationToken);
-        var draft = await _context.InvoiceDrafts.SingleAsync(row => row.Id == request.DraftId, cancellationToken);
+        var draft = await _store.DraftAsync(request.DraftId, cancellationToken);
 
         if (draft.IssuedInvoiceNumber is not null)
         {
@@ -126,14 +131,14 @@ public sealed class InvoiceIssuer
 
         if (await _store.RatingInputAsync(account, draft.Month, cancellationToken) is not { } input)
         {
-            return new IssueResult(draft.Id, IssueOutcome.AlreadyIssued);
+            return new IssueResult(draft.Id, IssueOutcome.Covered);
         }
 
         var period = _engine.Rate(input);
         if (!draft.Matches(period))
         {
             draft.Replace(period, warnings);
-            await _context.SaveChangesAsync(cancellationToken);
+            await _store.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new IssueResult(draft.Id, IssueOutcome.StaleRedrafted, RedraftedDraft: draft);
         }
@@ -141,9 +146,8 @@ public sealed class InvoiceIssuer
         var sequence = await _store.TakeNumberAsync(_series, request.IssueDate.Year, cancellationToken);
         var number = string.Create(CultureInfo.InvariantCulture, $"{_series}-{request.IssueDate.Year}-{sequence:D4}");
         var invoice = Freeze(draft, period, vat, request, number);
-        _context.IssuedInvoices.Add(invoice);
         draft.IssuedInvoiceNumber = invoice.Number;
-        await _context.SaveChangesAsync(cancellationToken);
+        await _store.AddIssuedAsync(invoice, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new IssueResult(draft.Id, IssueOutcome.Issued, invoice);
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -39,7 +40,7 @@ internal static partial class StablePdfIds
     }
 
     private static string StableGuid(string seed, int index) =>
-        new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(seed + "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture))).AsSpan(0, GuidBytes)).ToString();
+        new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(seed + "#" + index.ToString(CultureInfo.InvariantCulture))).AsSpan(0, GuidBytes)).ToString();
 
     [GeneratedRegex(@"/(?<value>[A-Z]{6})\+", RegexOptions.ExplicitCapture, RegexTimeoutMs)]
     private static partial Regex SubsetPrefix { get; }

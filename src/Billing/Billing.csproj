@@ -6,4 +6,8 @@
     <AssemblyName>Billing</AssemblyName>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Billing.EntityFrameworkCore" />
+  </ItemGroup>
+
 </Project>
