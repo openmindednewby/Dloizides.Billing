@@ -1,6 +1,7 @@
 using System.Globalization;
 using Billing.Rating;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Billing.EntityFrameworkCore;
 
@@ -37,12 +38,11 @@ public sealed class InvoiceIssuer
             return await _context.Database.CreateExecutionStrategy().ExecuteAsync(
                 new IssueRequest(draftId, issueDate, issuer),
                 (_, request, token) => IssueInTransactionAsync(request, token),
-                verifySucceeded: null,
+                (_, request, token) => VerifyIssuedAsync(request, token),
                 cancellationToken);
         }
         catch (DbUpdateException)
         {
-            _context.ChangeTracker.Clear();
             return new IssueResult(draftId, IssueOutcome.Failed);
         }
     }
@@ -87,14 +87,30 @@ public sealed class InvoiceIssuer
             }).ToList(),
         };
 
+    private async Task<ExecutionResult<IssueResult>> VerifyIssuedAsync(IssueRequest request, CancellationToken cancellationToken)
+    {
+        _context.ChangeTracker.Clear();
+        var issued = await _store.IssuedForDraftAsync(request.DraftId, cancellationToken);
+        return issued is null
+            ? new ExecutionResult<IssueResult>(successful: false, result: new IssueResult(request.DraftId, IssueOutcome.Failed))
+            : new ExecutionResult<IssueResult>(successful: true, result: new IssueResult(request.DraftId, IssueOutcome.Issued, issued));
+    }
+
     private async Task<IssueResult> IssueInTransactionAsync(IssueRequest request, CancellationToken cancellationToken)
     {
+        _context.ChangeTracker.Clear();
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        var draft = await _context.InvoiceDrafts.SingleOrDefaultAsync(row => row.Id == request.DraftId, cancellationToken);
-        if (draft is null)
+        var accountId = await _context.InvoiceDrafts
+            .Where(row => row.Id == request.DraftId)
+            .Select(row => (Guid?)row.AccountId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (accountId is not { } lockedAccount)
         {
             return new IssueResult(request.DraftId, IssueOutcome.NotFound);
         }
+
+        await _store.LockAccountAsync(lockedAccount, cancellationToken);
+        var draft = await _context.InvoiceDrafts.SingleAsync(row => row.Id == request.DraftId, cancellationToken);
 
         if (draft.IssuedInvoiceNumber is not null)
         {

@@ -28,6 +28,8 @@ internal sealed class InvoicingStore
         return warnings;
     }
 
+    public static DateTime UtcStart(DateOnly day) => day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
     public Task<List<BillingAccount>> AccountsWithoutDraftAsync(BillingMonth month, CancellationToken cancellationToken)
     {
         var lastDay = month.LastDay;
@@ -42,6 +44,17 @@ internal sealed class InvoicingStore
     public Task<BillingAccount> AccountAsync(Guid accountId, CancellationToken cancellationToken) =>
         _context.Accounts.AsNoTracking().SingleAsync(account => account.AccountId == accountId, cancellationToken);
 
+    public Task LockAccountAsync(Guid accountId, CancellationToken cancellationToken) =>
+        _context.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM billing."Accounts" WHERE "AccountId" = {accountId} FOR UPDATE""",
+            cancellationToken);
+
+    public Task<IssuedInvoice?> IssuedForDraftAsync(long draftId, CancellationToken cancellationToken) =>
+        _context.IssuedInvoices
+            .AsNoTracking()
+            .Include(invoice => invoice.Lines.OrderBy(line => line.Position))
+            .SingleOrDefaultAsync(invoice => invoice.DraftId == draftId, cancellationToken);
+
     public async Task<RatingInput?> RatingInputAsync(BillingAccount account, BillingMonth month, CancellationToken cancellationToken)
     {
         var issuedMonths = await _context.IssuedInvoices
@@ -55,12 +68,12 @@ internal sealed class InvoicingStore
         }
 
         var endUtc = UtcStart(month.NextStart);
-        var usage = _context.UsageEvents.Where(row => row.AccountId == account.AccountId && row.OccurredAtUtc < endUtc);
-        if (invoiced.Count > 0)
-        {
-            var fromUtc = UtcStart(invoiced[^1].NextStart);
-            usage = usage.Where(row => row.OccurredAtUtc >= fromUtc);
-        }
+        var billedLines = _context.IssuedInvoices
+            .Where(invoice => invoice.AccountId == account.AccountId)
+            .SelectMany(invoice => invoice.Lines);
+        var unbilledUsage = _context.UsageEvents
+            .Where(row => row.AccountId == account.AccountId && row.OccurredAtUtc < endUtc)
+            .Where(row => !billedLines.Any(line => line.Code == row.Code && line.LedgerRowIds.Contains(row.Id)));
 
         return new RatingInput
         {
@@ -69,7 +82,7 @@ internal sealed class InvoicingStore
             ActivationDate = account.ActivationDate,
             Prices = await _context.PriceSchedules.Where(price => price.AccountId == account.AccountId).ToListAsync(cancellationToken),
             Settings = [],
-            UsageEvents = await usage.ToListAsync(cancellationToken),
+            UsageEvents = await unbilledUsage.ToListAsync(cancellationToken),
             SeatChanges = await _context.SeatChanges.Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).ToListAsync(cancellationToken),
             Holds = [],
             InvoicedMonths = invoiced,
@@ -104,6 +117,4 @@ internal sealed class InvoicingStore
 
         return covered;
     }
-
-    private static DateTime UtcStart(DateOnly day) => day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 }

@@ -9,7 +9,6 @@ internal static class UnitLines
         return input.UsageEvents
             .Where(usage => usage.Code.Kind == ChargeKind.PerUnit && usage.OccurredAtUtc >= fromUtc && usage.OccurredAtUtc < endUtc)
             .GroupBy(usage => new UnitBucket(BillingMonth.Of(usage.OccurredAtUtc), usage.Code, usage.UnitPriceInForce))
-            .Where(bucket => !input.InvoicedMonths.Contains(bucket.Key.Month))
             .Select(bucket => new RatedLine
             {
                 Code = bucket.Key.Code,
