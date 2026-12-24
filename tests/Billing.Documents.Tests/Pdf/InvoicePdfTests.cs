@@ -46,7 +46,7 @@ public sealed partial class InvoicePdfTests
         [
             second.DocumentType, second.Issuer.Name, second.Issuer.Address, second.Issuer.VatNumber!, second.Issuer.RegistrationNumber!,
             second.Customer.Name, second.Customer.Address, second.Customer.VatNumber!,
-            second.Number, "2027-02-01", "2027-01-01", "2027-01-31", "2027-03-03", second.PlanName,
+            second.Number, "1 Feb 2027", "1-31 January 2027", "3 Mar 2027", second.PlanName,
             line.Description, "1,500", "2.00", "3,000.00",
             "21,250.00", "4,037.50", "25,287.50", second.Currency,
             second.Bank.Iban, second.Bank.Bic, second.PaymentReference, second.RecordsNote, second.Contact,
