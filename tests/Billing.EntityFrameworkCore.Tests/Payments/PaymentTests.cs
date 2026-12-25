@@ -46,6 +46,36 @@ public sealed class PaymentTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task RecordAsync_WithValidRequest_WritesOneRecordedAuditEntry()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        var audit = new RecordingAuditWriter();
+        var request = new PaymentRequest(invoice.Id, PaidOn, Amount: 1000m, Reference: "BANK-REF-49");
+
+        await PayAsync(_postgres, request, audit);
+
+        var entry = Assert.Single(audit.Entries);
+        Assert.Equal(PaymentRecorder.RecordedAction, entry.Action);
+        Assert.Equal(invoice.AccountId, entry.AccountId);
+        Assert.Equal(Clerk, entry.Actor);
+        Assert.Null(entry.BeforeJson);
+        Assert.Contains("BANK-REF-49", entry.AfterJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RecordAsync_WhenAuditWriteFails_StoresNoPayment()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        var failingAudit = new RecordingAuditWriter(failOnAction: PaymentRecorder.RecordedAction);
+        var request = new PaymentRequest(invoice.Id, PaidOn, Amount: 1000m, Reference: "BANK-REF-50");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PayAsync(_postgres, request, failingAudit));
+
+        await using var context = _postgres.CreateContext();
+        Assert.Equal(0, await context.PaymentRecords.CountAsync(payment => payment.InvoiceId == invoice.Id));
+    }
+
+    [Fact]
     public async Task AC_I18_RecordPayment_TwoParts_SumPaidNothingOpen()
     {
         var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
