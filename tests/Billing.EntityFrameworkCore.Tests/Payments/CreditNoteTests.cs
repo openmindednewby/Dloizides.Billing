@@ -35,6 +35,36 @@ public sealed class CreditNoteTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task IssueAsync_WithValidRequest_WritesOneIssuedAuditEntry()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        var audit = new RecordingAuditWriter();
+        var request = new CreditNoteRequest(invoice.Id, "issued in error", Lines: null);
+
+        var result = await CreditAsync(_postgres, request, CreditDay, audit);
+
+        var entry = Assert.Single(audit.Entries);
+        Assert.Equal(CreditNoteIssuer.IssuedAction, entry.Action);
+        Assert.Equal(invoice.AccountId, entry.AccountId);
+        Assert.Equal(Clerk, entry.Actor);
+        Assert.Null(entry.BeforeJson);
+        Assert.Contains(result.Note?.Number ?? "missing note", entry.AfterJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IssueAsync_WhenAuditWriteFails_StoresNoCreditNote()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        var failingAudit = new RecordingAuditWriter(failOnAction: CreditNoteIssuer.IssuedAction);
+        var request = new CreditNoteRequest(invoice.Id, "issued in error", Lines: null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreditAsync(_postgres, request, CreditDay, failingAudit));
+
+        await using var context = _postgres.CreateContext();
+        Assert.Equal(0, await context.CreditNotes.CountAsync(row => row.InvoiceId == invoice.Id));
+    }
+
+    [Fact]
     public async Task AC_I16_CreditNote_FirstAndSecondOfYear_FRC20290001Then0002()
     {
         var invoice = await IssuedInvoiceAsync(_postgres, units: 15);

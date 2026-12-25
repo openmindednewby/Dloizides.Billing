@@ -53,7 +53,7 @@ public sealed class MoneySafetyTests : IClassFixture<PostgresFixture>
         await using var retrying = _postgres.CreateContext(dependencies => new RetryAfterCommitStrategy(dependencies));
         var request = new CreditNoteRequest(invoice.Id, "issued in error", Lines: null);
 
-        var result = await new CreditNoteIssuer(retrying, "FRC").IssueAsync(request, PaidOn, Clerk, CancellationToken.None);
+        var result = await new CreditNoteIssuer(retrying, new RecordingAuditWriter(), "FRC", On(PaidOn)).IssueAsync(request, PaidOn, Clerk, CancellationToken.None);
 
         Assert.Equal(CreditNoteOutcome.Issued, result.Outcome);
         Assert.Equal(-invoice.Gross, result.Note?.Gross);

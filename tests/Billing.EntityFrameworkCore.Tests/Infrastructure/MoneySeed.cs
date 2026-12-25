@@ -26,10 +26,10 @@ public static class MoneySeed
 
     public static TimeProvider On(DateOnly day) => new FixedClock(new DateTimeOffset(day.ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero));
 
-    public static async Task<CreditNoteResult> CreditAsync(PostgresFixture postgres, CreditNoteRequest request, DateOnly issueDate)
+    public static async Task<CreditNoteResult> CreditAsync(PostgresFixture postgres, CreditNoteRequest request, DateOnly issueDate, IBillingAuditWriter? audit = null)
     {
         await using var context = postgres.CreateContext();
-        return await new CreditNoteIssuer(context, "FRC").IssueAsync(request, issueDate, Clerk, CancellationToken.None);
+        return await new CreditNoteIssuer(context, audit ?? new RecordingAuditWriter(), "FRC", On(issueDate)).IssueAsync(request, issueDate, Clerk, CancellationToken.None);
     }
 
     public static async Task<PaymentResult> PayAsync(PostgresFixture postgres, PaymentRequest request, IBillingAuditWriter? audit = null, TimeProvider? clock = null)

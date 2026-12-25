@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Billing.EntityFrameworkCore;
@@ -5,16 +6,23 @@ namespace Billing.EntityFrameworkCore;
 /// <summary>Issues numbered append-only credit notes, whole or part, never over what was invoiced.</summary>
 public sealed class CreditNoteIssuer
 {
+    public const string IssuedAction = "billing.creditnote.issued";
+
     private readonly InvoicingStore _invoicing;
     private readonly MoneyStore _store;
+    private readonly IBillingAuditWriter _audit;
     private readonly string _series;
+    private readonly TimeProvider _clock;
 
-    public CreditNoteIssuer(BillingDbContext context, string series)
+    public CreditNoteIssuer(BillingDbContext context, IBillingAuditWriter audit, string series, TimeProvider? clock = null)
     {
+        ArgumentNullException.ThrowIfNull(audit);
         ArgumentException.ThrowIfNullOrWhiteSpace(series);
         _invoicing = new InvoicingStore(context);
         _store = new MoneyStore(context);
+        _audit = audit;
         _series = series;
+        _clock = clock ?? TimeProvider.System;
     }
 
     /// <summary>Issues one credit note; refused requests store nothing and use no number.</summary>
@@ -96,6 +104,9 @@ public sealed class CreditNoteIssuer
         return new CreditNoteTotals(planned.Net, vat, planned.Net + vat);
     }
 
+    private static string AfterJson(CreditNote note) =>
+        JsonSerializer.Serialize(new IssuedCreditNote(note.Number, note.InvoiceId, note.IssueDate, note.Reason, note.Net, note.VatAmount, note.Gross));
+
     private async Task<ExecutionResult<CreditNoteResult>> StoredAsync(CreditWrite write, Guid accountId, CancellationToken cancellationToken)
     {
         if (await _store.CreditNoteByOperationAsync(accountId, write.OperationId, cancellationToken) is not { } note)
@@ -143,9 +154,12 @@ public sealed class CreditNoteIssuer
             Lines = [.. plan.Lines],
         };
         _store.Add(note);
+        await _audit.WriteAsync(new BillingAuditEntry(note.AccountId, IssuedAction, write.Issuer, _clock.GetUtcNow().UtcDateTime, BeforeJson: null, AfterJson(note)), cancellationToken);
         await _store.SaveAsync(cancellationToken);
         return new CreditNoteResult(CreditNoteOutcome.Issued, note);
     }
+
+    private sealed record IssuedCreditNote(string Number, long InvoiceId, DateOnly IssueDate, string Reason, decimal Net, decimal VatAmount, decimal Gross);
 
     private sealed record CreditWrite(CreditNoteRequest Request, DateOnly IssueDate, Actor Issuer, Guid OperationId);
 
