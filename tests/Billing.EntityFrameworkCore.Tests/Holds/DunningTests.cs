@@ -177,4 +177,52 @@ public sealed class DunningTests : IClassFixture<PostgresFixture>
 
         Assert.True(await IsOnHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(30)));
     }
+
+    [Fact]
+    public async Task PlaceHoldAsync_WhenDuePlus30_PlacesSystemNonPaymentHold()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+
+        var placed = await PlaceHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(30));
+
+        Assert.True(placed);
+        var row = Assert.Single(await HoldEventsAsync(_postgres, invoice.AccountId));
+        Assert.Equal(AccessHoldEventKind.Placed, row.Kind);
+        Assert.Equal(HoldReason.NonPayment, row.Reason);
+        Assert.Equal(DunningService.SystemActor, row.Actor);
+    }
+
+    [Fact]
+    public async Task PlaceHoldAsync_WhenDuePlus29_PlacesNoHold()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+
+        var placed = await PlaceHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(29));
+
+        Assert.False(placed);
+        Assert.Empty(await HoldEventsAsync(_postgres, invoice.AccountId));
+    }
+
+    [Fact]
+    public async Task PlaceHoldAsync_WhenOtherAccountOverdue_HoldsOnlyTheNamedAccount()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        var other = await IssuedInvoiceAsync(_postgres, units: 0);
+
+        await PlaceHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(30));
+
+        Assert.Empty(await HoldEventsAsync(_postgres, other.AccountId));
+    }
+
+    [Fact]
+    public async Task PlaceHoldAsync_WhenAlreadyOnHold_ReturnsFalse()
+    {
+        var invoice = await IssuedInvoiceAsync(_postgres, units: 0);
+        await PlaceHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(30));
+
+        var placed = await PlaceHoldAsync(_postgres, invoice.AccountId, invoice.DueDate.AddDays(31));
+
+        Assert.False(placed);
+        Assert.Single(await HoldEventsAsync(_postgres, invoice.AccountId));
+    }
 }

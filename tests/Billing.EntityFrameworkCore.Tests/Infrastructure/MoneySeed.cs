@@ -44,6 +44,12 @@ public static class MoneySeed
         return await new DunningService(context, sender ?? new RecordingReminderSender(), new RecordingAuditWriter(), On(day)).RunAsync(CancellationToken.None);
     }
 
+    public static async Task<bool> PlaceHoldAsync(PostgresFixture postgres, Guid accountId, DateOnly day)
+    {
+        await using var context = postgres.CreateContext();
+        return await new DunningService(context, new RecordingReminderSender(), new RecordingAuditWriter(), On(day)).PlaceHoldAsync(accountId, CancellationToken.None);
+    }
+
     public static async Task<HoldOutcome> PostponeAsync(PostgresFixture postgres, Guid accountId, DateOnly until, string reason, DateOnly day, IBillingAuditWriter? audit = null)
     {
         await using var context = postgres.CreateContext();

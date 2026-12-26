@@ -47,6 +47,19 @@ public sealed class DunningService
         return new DunningRun(reminders, holds);
     }
 
+    /// <summary>Places a non-payment hold on one account under the same rules as a run; true when one was placed.</summary>
+    public async Task<bool> PlaceHoldAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        var operationId = Guid.NewGuid();
+        return await AccountTransaction.RunAsync(
+            _invoicing,
+            accountId,
+            token => PlaceLockedAsync(accountId, operationId, token),
+            async token => new ExecutionResult<bool>(await _store.HoldEventExistsAsync(accountId, AccessHoldEventKind.Placed, operationId, token), result: true),
+            false,
+            cancellationToken);
+    }
+
     private static int StageOn(DateOnly dueDate, DateOnly today) =>
         today.DayNumber - dueDate.DayNumber >= SecondReminderDays ? SecondReminderDays : FirstReminderDays;
 
@@ -83,14 +96,7 @@ public sealed class DunningService
         var placed = 0;
         foreach (var account in overdueByAccount)
         {
-            var operationId = Guid.NewGuid();
-            if (await AccountTransaction.RunAsync(
-                    _invoicing,
-                    account.Key,
-                    token => PlaceLockedAsync(account.Key, operationId, token),
-                    async token => new ExecutionResult<bool>(await _store.HoldEventExistsAsync(account.Key, AccessHoldEventKind.Placed, operationId, token), result: true),
-                    false,
-                    cancellationToken))
+            if (await PlaceHoldAsync(account.Key, cancellationToken))
             {
                 placed++;
             }
