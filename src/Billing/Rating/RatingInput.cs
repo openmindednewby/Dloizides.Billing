@@ -14,7 +14,6 @@ public sealed record RatingInput
 
     public required IReadOnlyList<UsageEvent> UsageEvents { get; init; }
 
-    /// <summary>Usage already grouped by the store; rated in addition to UsageEvents.</summary>
     public IReadOnlyList<UsageBucket> UsageBuckets { get; init; } = [];
 
     public required IReadOnlyList<SeatChange> SeatChanges { get; init; }
