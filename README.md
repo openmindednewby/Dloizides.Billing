@@ -13,6 +13,11 @@ The package knows charge kinds (one-off, per period, per unit, per seat-day), ne
 
 0.1.0: accounts, price schedules, usage and seat ledgers with the reject-mutation trigger (SQLSTATE 23514), the idempotent usage recorder and the audit port.
 
+0.4.0: the month close counts and sums usage in the database, one account at a time. Two changes for callers:
+
+- `RatingInput.UsageEvents` is now empty; usage arrives in `RatingInput.UsageBuckets`. A custom `IRatingEngine` that reads only `UsageEvents` bills zero uses.
+- Drafts returned by the month close are no longer tracked by the caller's context.
+
 ## Tests
 
 ```bash
