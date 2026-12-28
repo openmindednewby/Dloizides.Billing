@@ -31,6 +31,21 @@ public sealed class LedgerRowOrderTests
         Assert.Equal([1L, 2L, 3L], period.Lines.Single(line => line.Code == Item).LedgerRowIds);
     }
 
+    [Fact]
+    public void Rate_WithUsageGroupedByTheStore_GivesTheSameUnitLineAsUsageEvents()
+    {
+        var bucket = new UsageBucket { Month = January, Code = Item, UnitAmount = 2.00m, LedgerRowIds = [1L, 2L, 3L] };
+        var grouped = Input([]) with { UsageBuckets = [bucket] };
+        var engine = new RatingEngine();
+        var fromEvents = InvoiceDraft.From(engine.Rate(Input([Usage(1), Usage(2), Usage(3)])), []);
+
+        var fromBuckets = engine.Rate(grouped);
+
+        Assert.True(fromEvents.Matches(fromBuckets));
+        Assert.Equal([1L, 2L, 3L], Assert.Single(fromBuckets.Lines).LedgerRowIds);
+        Assert.Equal(6.00m, fromBuckets.Net);
+    }
+
     private static UsageEvent Usage(long id) => new()
     {
         Id = id,

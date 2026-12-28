@@ -2,22 +2,34 @@ namespace Billing.Rating;
 
 internal static class UnitLines
 {
-    public static IEnumerable<RatedLine> For(RatingInput input, DateOnly ledgerStart)
+    public static IEnumerable<RatedLine> For(RatingInput input, DateOnly ledgerStart) =>
+        Grouped(input, ledgerStart)
+            .Concat(input.UsageBuckets)
+            .Where(bucket => bucket.Code.Kind == ChargeKind.PerUnit)
+            .Select(bucket => new RatedLine
+            {
+                Code = bucket.Code,
+                Quantity = bucket.LedgerRowIds.Count,
+                UnitAmount = bucket.UnitAmount,
+                From = bucket.Month.Start,
+                To = bucket.Month.LastDay,
+                Net = Money.Round(bucket.LedgerRowIds.Count * bucket.UnitAmount),
+                LedgerRowIds = bucket.LedgerRowIds,
+            });
+
+    private static IEnumerable<UsageBucket> Grouped(RatingInput input, DateOnly ledgerStart)
     {
         var fromUtc = UtcDay.Start(ledgerStart);
         var endUtc = UtcDay.Start(input.Month.NextStart);
         return input.UsageEvents
-            .Where(usage => usage.Code.Kind == ChargeKind.PerUnit && usage.OccurredAtUtc >= fromUtc && usage.OccurredAtUtc < endUtc)
+            .Where(usage => usage.OccurredAtUtc >= fromUtc && usage.OccurredAtUtc < endUtc)
             .OrderBy(usage => usage.Id)
             .GroupBy(usage => new UnitBucket(BillingMonth.Of(usage.OccurredAtUtc), usage.Code, usage.UnitPriceInForce))
-            .Select(bucket => new RatedLine
+            .Select(bucket => new UsageBucket
             {
+                Month = bucket.Key.Month,
                 Code = bucket.Key.Code,
-                Quantity = bucket.Count(),
                 UnitAmount = bucket.Key.UnitAmount,
-                From = bucket.Key.Month.Start,
-                To = bucket.Key.Month.LastDay,
-                Net = Money.Round(bucket.Count() * bucket.Key.UnitAmount),
                 LedgerRowIds = bucket.Select(usage => usage.Id).ToList(),
             });
     }

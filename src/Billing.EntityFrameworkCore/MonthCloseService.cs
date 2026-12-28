@@ -20,6 +20,7 @@ public sealed class MonthCloseService
         new EventId(7402, "MonthCloseSkipped"),
         "Month close skipped {Skipped} accounts for {Month}: another run drafted them first");
 
+    private readonly BillingDbContext _context;
     private readonly IRatingEngine _engine;
     private readonly InvoicingStore _store;
     private readonly TimeProvider _clock;
@@ -27,6 +28,7 @@ public sealed class MonthCloseService
 
     public MonthCloseService(BillingDbContext context, IRatingEngine engine, TimeProvider? clock = null, ILogger<MonthCloseService>? logger = null)
     {
+        _context = context;
         _engine = engine;
         _store = new InvoicingStore(context);
         _clock = clock ?? TimeProvider.System;
@@ -71,10 +73,12 @@ public sealed class MonthCloseService
         for (var done = 1; done <= accounts.Count; done++)
         {
             var account = accounts[done - 1];
-            if (await _store.RatingInputAsync(account, month, cancellationToken) is { } input)
+            await using var accountContext = await AccountContext.CreateAsync(_context, cancellationToken);
+            var store = new InvoicingStore(accountContext);
+            if (await store.RatingInputAsync(account, month, cancellationToken) is { } input)
             {
                 var draft = InvoiceDraft.From(_engine.Rate(input), InvoicingStore.WarningsFor(account));
-                if (await _store.TryAddDraftAsync(draft, cancellationToken))
+                if (await store.TryAddDraftAsync(draft, cancellationToken))
                 {
                     drafts.Add(draft);
                 }

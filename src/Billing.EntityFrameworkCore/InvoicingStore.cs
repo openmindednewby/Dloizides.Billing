@@ -111,26 +111,23 @@ internal sealed class InvoicingStore
         }
 
         var endUtc = UtcDay.Start(month.NextStart);
-        var billedLines = _context.IssuedInvoices
-            .Where(invoice => invoice.AccountId == account.AccountId)
-            .SelectMany(invoice => invoice.Lines);
-        var unbilledUsage = _context.UsageEvents
-            .Where(row => row.AccountId == account.AccountId && row.OccurredAtUtc < endUtc)
-            .Where(row => !billedLines.Any(line => line.Code == row.Code && line.LedgerRowIds.Contains(row.Id)))
-            .OrderBy(row => row.Id);
+        var settings = await _context.BillingSettings
+            .AsNoTracking()
+            .Where(setting => setting.Scope == SettingScope.Global || setting.AccountId == account.AccountId)
+            .OrderBy(setting => setting.Id)
+            .ToListAsync(cancellationToken);
+        var ledgerStart = new SettingBook(settings, account.AccountId, account.Mode).LedgerStartFor(month);
 
         return new RatingInput
         {
             AccountId = account.AccountId,
             Month = month,
             ActivationDate = account.ActivationDate,
-            Prices = await _context.PriceSchedules.Where(price => price.AccountId == account.AccountId).OrderBy(price => price.Id).ToListAsync(cancellationToken),
-            Settings = await _context.BillingSettings
-                .Where(setting => setting.Scope == SettingScope.Global || setting.AccountId == account.AccountId)
-                .OrderBy(setting => setting.Id)
-                .ToListAsync(cancellationToken),
-            UsageEvents = await unbilledUsage.ToListAsync(cancellationToken),
-            SeatChanges = await _context.SeatChanges.Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).OrderBy(row => row.Id).ToListAsync(cancellationToken),
+            Prices = await _context.PriceSchedules.AsNoTracking().Where(price => price.AccountId == account.AccountId).OrderBy(price => price.Id).ToListAsync(cancellationToken),
+            Settings = settings,
+            UsageEvents = [],
+            UsageBuckets = await UnbilledUsage(account.AccountId, UtcDay.Start(ledgerStart), endUtc).ToListAsync(cancellationToken),
+            SeatChanges = await _context.SeatChanges.AsNoTracking().Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).OrderBy(row => row.Id).ToListAsync(cancellationToken),
             Holds = [],
             InvoicedMonths = invoiced,
             Vat = account.Vat,
@@ -146,6 +143,25 @@ internal sealed class InvoicingStore
             RETURNING "Next" - 1 AS "Value"
             """).ToListAsync(cancellationToken);
         return taken.Single();
+    }
+
+    private IQueryable<UsageBucket> UnbilledUsage(Guid accountId, DateTime fromUtc, DateTime endUtc)
+    {
+        var billedRows = _context.IssuedInvoices
+            .Where(invoice => invoice.AccountId == accountId)
+            .SelectMany(invoice => invoice.Lines)
+            .SelectMany(line => line.LedgerRowIds, (line, rowId) => new { line.Code, RowId = rowId });
+        return _context.UsageEvents
+            .Where(row => row.AccountId == accountId && row.OccurredAtUtc >= fromUtc && row.OccurredAtUtc < endUtc)
+            .Where(row => !billedRows.Any(billed => billed.RowId == row.Id && billed.Code == row.Code))
+            .GroupBy(row => new { row.OccurredAtUtc.Year, row.OccurredAtUtc.Month, row.Code, row.UnitPriceInForce })
+            .Select(bucket => new UsageBucket
+            {
+                Month = new BillingMonth(bucket.Key.Year, bucket.Key.Month),
+                Code = bucket.Key.Code,
+                UnitAmount = bucket.Key.UnitPriceInForce,
+                LedgerRowIds = EF.Functions.ArrayAgg(bucket.OrderBy(row => row.Id).Select(row => row.Id)),
+            });
     }
 
     private IQueryable<BillingAccount> AccountsWithoutDraft(BillingMonth month)
