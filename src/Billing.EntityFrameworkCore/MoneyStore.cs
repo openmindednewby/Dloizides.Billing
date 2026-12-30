@@ -130,16 +130,20 @@ internal sealed class MoneyStore
 
     public async Task<bool> AutoBlockOnAsync(Guid accountId, DateOnly today, CancellationToken cancellationToken)
     {
-        var value = await _context.BillingSettings
+        var value = await AutoBlockInForce(accountId, today).Select(setting => setting.ValueJson).FirstOrDefaultAsync(cancellationToken);
+        return value is null || JsonSerializer.Deserialize<bool>(value);
+    }
+
+    public Task<bool> UsesGlobalAutoBlockAsync(Guid accountId, DateOnly today, CancellationToken cancellationToken) =>
+        AutoBlockInForce(accountId, today).Select(setting => setting.Scope == SettingScope.Global).FirstOrDefaultAsync(cancellationToken);
+
+    private IQueryable<BillingSetting> AutoBlockInForce(Guid accountId, DateOnly today) =>
+        _context.BillingSettings
             .Where(setting => setting.Key == BillingSettingKeys.AutoBlock && setting.EffectiveFrom <= today)
             .Where(setting => setting.Scope == SettingScope.Global || setting.AccountId == accountId)
             .OrderByDescending(setting => setting.AccountId == accountId)
             .ThenByDescending(setting => setting.EffectiveFrom)
-            .ThenByDescending(setting => setting.Id)
-            .Select(setting => setting.ValueJson)
-            .FirstOrDefaultAsync(cancellationToken);
-        return value is null || JsonSerializer.Deserialize<bool>(value);
-    }
+            .ThenByDescending(setting => setting.Id);
 
     private IQueryable<OpenInvoice> OpenInvoices() =>
         _context.IssuedInvoices.Select(invoice => new OpenInvoice

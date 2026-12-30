@@ -44,6 +44,21 @@ public static class MoneySeed
         return await new DunningService(context, sender ?? new RecordingReminderSender(), new RecordingAuditWriter(), On(day)).RunAsync(CancellationToken.None);
     }
 
+    public static async Task AddAutoBlockAsync(PostgresFixture postgres, string valueJson, Guid? accountId)
+    {
+        await using var context = postgres.CreateContext();
+        context.BillingSettings.Add(new BillingSetting
+        {
+            Key = BillingSettingKeys.AutoBlock,
+            ValueJson = valueJson,
+            EffectiveFrom = InvoicingSeed.January1,
+            Scope = accountId is null ? SettingScope.Global : SettingScope.Account,
+            AccountId = accountId,
+            SetBy = InvoicingSeed.Issuer,
+        });
+        await context.SaveChangesAsync();
+    }
+
     public static async Task<bool> PlaceHoldAsync(PostgresFixture postgres, Guid accountId, DateOnly day)
     {
         await using var context = postgres.CreateContext();

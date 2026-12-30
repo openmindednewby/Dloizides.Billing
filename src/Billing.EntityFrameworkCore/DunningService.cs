@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,6 +25,11 @@ public sealed class DunningService
         new EventId(7422, "DunningReminderFailed"),
         "Reminder of account {AccountId} for {InvoiceNumber} failed; the others go on and it is tried again on the next run");
 
+    private static readonly Action<ILogger, Guid, Exception?> LogHoldFailed = LoggerMessage.Define<Guid>(
+        LogLevel.Error,
+        new EventId(7423, "DunningHoldFailed"),
+        "The hold of account {AccountId} cannot be decided: its hold setting cannot be read; the others go on");
+
     private readonly InvoicingStore _invoicing;
     private readonly MoneyStore _store;
     private readonly HoldJournal _journal;
@@ -49,7 +55,13 @@ public sealed class DunningService
         var unpaid = await _store.UnpaidDueOnOrBeforeAsync(today.AddDays(-FirstReminderDays), cancellationToken);
         var reminders = await SendRemindersAsync(unpaid, today, now, cancellationToken);
         var holds = await PlaceHoldsAsync(unpaid, today, cancellationToken);
-        return new DunningRun(reminders.Sent, holds) { RemindersFailed = reminders.Failed };
+        if (holds.WaitingForGlobalSetting > 0)
+        {
+            throw new InvalidOperationException(
+                $"The global automatic hold setting cannot be read; the due holds of {holds.WaitingForGlobalSetting} accounts wait for it.");
+        }
+
+        return new DunningRun(reminders.Sent, holds.Placed) { RemindersFailed = reminders.Failed, HoldsFailed = holds.Failed };
     }
 
     /// <summary>Places a non-payment hold on one account under the same rules as a run; true when one was placed.</summary>
@@ -115,20 +127,37 @@ public sealed class DunningService
         }
     }
 
-    private async Task<int> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, CancellationToken cancellationToken)
+    private async Task<HoldCounts> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, CancellationToken cancellationToken)
     {
         var lastHoldDue = today.AddDays(-HoldDays);
         var overdueByAccount = unpaid.Where(invoice => invoice.DueDate <= lastHoldDue).GroupBy(invoice => invoice.AccountId);
         var placed = 0;
+        var failed = 0;
+        var waitingForGlobal = 0;
         foreach (var account in overdueByAccount)
         {
-            if (await PlaceHoldAsync(account.Key, cancellationToken))
+            try
             {
-                placed++;
+                if (await PlaceHoldAsync(account.Key, cancellationToken))
+                {
+                    placed++;
+                }
+            }
+            catch (JsonException unreadable)
+            {
+                if (await _store.UsesGlobalAutoBlockAsync(account.Key, today, cancellationToken))
+                {
+                    waitingForGlobal++;
+                }
+                else
+                {
+                    failed++;
+                    LogHoldFailed(_logger, account.Key, unreadable);
+                }
             }
         }
 
-        return placed;
+        return new HoldCounts(placed, failed, waitingForGlobal);
     }
 
     private async Task<bool> PlaceLockedAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken)
@@ -162,4 +191,6 @@ public sealed class DunningService
     }
 
     private sealed record ReminderCounts(int Sent, int Failed);
+
+    private sealed record HoldCounts(int Placed, int Failed, int WaitingForGlobalSetting);
 }

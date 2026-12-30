@@ -52,6 +52,20 @@ public sealed class DunningOneAccountFailsTests : IClassFixture<PostgresFixture>
         Assert.Empty(await HoldEventsAsync(_postgres, failing.AccountId));
     }
 
+    [Fact]
+    public async Task RunAsync_WhenOneAccountsHoldSettingCannotBeRead_StillHoldsTheOthers()
+    {
+        var failing = await IssuedInvoiceAsync(_postgres, units: 0);
+        var other = await IssuedInvoiceAsync(_postgres, units: 0);
+        await AddAutoBlockAsync(_postgres, "\"sometimes\"", failing.AccountId);
+
+        var run = await RunAsync(new RecordingReminderSender(), failing.DueDate.AddDays(30));
+
+        Assert.Equal(1, run.HoldsFailed);
+        Assert.Empty(await HoldEventsAsync(_postgres, failing.AccountId));
+        Assert.Single(await HoldEventsAsync(_postgres, other.AccountId));
+    }
+
     private async Task<DunningRun> RunAsync(IDunningReminderSender sender, DateOnly day)
     {
         await using var context = _postgres.CreateContext();
