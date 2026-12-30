@@ -19,6 +19,11 @@ public sealed class DunningService
         new EventId(7421, "DunningProgress"),
         "Dunning checked {Done} of {Total} unpaid invoices");
 
+    private static readonly Action<ILogger, Guid, string, Exception?> LogReminderFailed = LoggerMessage.Define<Guid, string>(
+        LogLevel.Error,
+        new EventId(7422, "DunningReminderFailed"),
+        "Reminder of account {AccountId} for {InvoiceNumber} failed; the others go on and it is tried again on the next run");
+
     private readonly InvoicingStore _invoicing;
     private readonly MoneyStore _store;
     private readonly HoldJournal _journal;
@@ -36,7 +41,7 @@ public sealed class DunningService
         _logger = logger ?? NullLogger<DunningService>.Instance;
     }
 
-    /// <summary>Runs for today; a missed day catches up, a second run on one day does nothing new.</summary>
+    /// <summary>Runs for today and catches up missed days; a failed send is skipped, a failed dependency stops.</summary>
     public async Task<DunningRun> RunAsync(CancellationToken cancellationToken)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
@@ -44,7 +49,7 @@ public sealed class DunningService
         var unpaid = await _store.UnpaidDueOnOrBeforeAsync(today.AddDays(-FirstReminderDays), cancellationToken);
         var reminders = await SendRemindersAsync(unpaid, today, now, cancellationToken);
         var holds = await PlaceHoldsAsync(unpaid, today, cancellationToken);
-        return new DunningRun(reminders, holds);
+        return new DunningRun(reminders.Sent, holds) { RemindersFailed = reminders.Failed };
     }
 
     /// <summary>Places a non-payment hold on one account under the same rules as a run; true when one was placed.</summary>
@@ -63,21 +68,28 @@ public sealed class DunningService
     private static int StageOn(DateOnly dueDate, DateOnly today) =>
         today.DayNumber - dueDate.DayNumber >= SecondReminderDays ? SecondReminderDays : FirstReminderDays;
 
-    private async Task<int> SendRemindersAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, DateTime now, CancellationToken cancellationToken)
+    private async Task<ReminderCounts> SendRemindersAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, DateTime now, CancellationToken cancellationToken)
     {
         var sent = (await _store.SentRemindersAsync(unpaid.Select(invoice => invoice.Id).ToList(), cancellationToken))
             .ToLookup(row => row.InvoiceId, row => row.DaysAfterDue);
         var count = 0;
+        var failed = 0;
         for (var index = 0; index < unpaid.Count; index++)
         {
             var invoice = unpaid[index];
             var stage = StageOn(invoice.DueDate, today);
             if (!sent[invoice.Id].Any(days => days >= stage))
             {
-                await _sender.SendAsync(new DunningReminder(invoice.AccountId, invoice.Id, invoice.Number, invoice.DueDate, stage, invoice.Open), cancellationToken);
-                _store.Add(new SentReminder { InvoiceId = invoice.Id, AccountId = invoice.AccountId, DaysAfterDue = stage, SentAtUtc = now });
-                await _store.SaveAsync(cancellationToken);
-                count++;
+                if (await TrySendAsync(invoice, stage, cancellationToken))
+                {
+                    _store.Add(new SentReminder { InvoiceId = invoice.Id, AccountId = invoice.AccountId, DaysAfterDue = stage, SentAtUtc = now });
+                    await _store.SaveAsync(cancellationToken);
+                    count++;
+                }
+                else
+                {
+                    failed++;
+                }
             }
 
             if ((index + 1) % ProgressEvery == 0)
@@ -86,7 +98,21 @@ public sealed class DunningService
             }
         }
 
-        return count;
+        return new ReminderCounts(count, failed);
+    }
+
+    private async Task<bool> TrySendAsync(OpenInvoice invoice, int stage, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _sender.SendAsync(new DunningReminder(invoice.AccountId, invoice.Id, invoice.Number, invoice.DueDate, stage, invoice.Open), cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (!DependencyFailure.Is(exception))
+        {
+            LogReminderFailed(_logger, invoice.AccountId, invoice.Number, exception);
+            return false;
+        }
     }
 
     private async Task<int> PlaceHoldsAsync(IReadOnlyList<OpenInvoice> unpaid, DateOnly today, CancellationToken cancellationToken)
@@ -134,4 +160,6 @@ public sealed class DunningService
         await _journal.AppendAsync(state, row, cancellationToken);
         return true;
     }
+
+    private sealed record ReminderCounts(int Sent, int Failed);
 }

@@ -1,0 +1,60 @@
+using Billing.EntityFrameworkCore.Tests.Infrastructure;
+using Npgsql;
+using static Billing.EntityFrameworkCore.Tests.Infrastructure.InvoicingSeed;
+using static Billing.EntityFrameworkCore.Tests.Infrastructure.MoneySeed;
+
+namespace Billing.EntityFrameworkCore.Tests.Holds;
+
+public sealed class DunningOneAccountFailsTests : IClassFixture<PostgresFixture>
+{
+    private readonly PostgresFixture _postgres;
+
+    public DunningOneAccountFailsTests(PostgresFixture postgres)
+    {
+        _postgres = postgres;
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenOneSendThrows_StillRemindsTheOthersAndPlacesEveryHold()
+    {
+        var failing = await IssuedInvoiceAsync(_postgres, units: 0);
+        var other = await IssuedInvoiceAsync(_postgres, units: 0);
+        var sender = new FailingReminderSender(failing.AccountId, new FormatException("the address cannot be read"));
+
+        var run = await RunAsync(sender, failing.DueDate.AddDays(30));
+
+        Assert.Equal(1, run.RemindersFailed);
+        Assert.Contains(other.AccountId, sender.Sent);
+        Assert.Single(await HoldEventsAsync(_postgres, failing.AccountId));
+        Assert.Single(await HoldEventsAsync(_postgres, other.AccountId));
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenTheFailedSendWorksAgain_SendsItOnTheNextRun()
+    {
+        var failing = await IssuedInvoiceAsync(_postgres, units: 0);
+        await RunAsync(new FailingReminderSender(failing.AccountId, new FormatException("the address cannot be read")), failing.DueDate.AddDays(7));
+        var sender = new RecordingReminderSender();
+
+        await DunAsync(_postgres, failing.DueDate.AddDays(7), sender);
+
+        Assert.Single(sender.For(failing.AccountId));
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenTheDatabaseIsDownDuringASend_StopsTheRun()
+    {
+        var failing = await IssuedInvoiceAsync(_postgres, units: 0);
+        var sender = new FailingReminderSender(failing.AccountId, new InvalidOperationException("send", new NpgsqlException("connection lost")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(sender, failing.DueDate.AddDays(30)));
+
+        Assert.Empty(await HoldEventsAsync(_postgres, failing.AccountId));
+    }
+
+    private async Task<DunningRun> RunAsync(IDunningReminderSender sender, DateOnly day)
+    {
+        await using var context = _postgres.CreateContext();
+        return await new DunningService(context, sender, new RecordingAuditWriter(), On(day)).RunAsync(CancellationToken.None);
+    }
+}
