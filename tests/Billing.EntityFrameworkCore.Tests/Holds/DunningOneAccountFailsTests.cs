@@ -19,7 +19,7 @@ public sealed class DunningOneAccountFailsTests : IClassFixture<PostgresFixture>
     {
         var failing = await IssuedInvoiceAsync(_postgres, units: 0);
         var other = await IssuedInvoiceAsync(_postgres, units: 0);
-        var sender = new FailingReminderSender(failing.AccountId, new FormatException("the address cannot be read"));
+        var sender = new FailingReminderSender(new FormatException("the address cannot be read"), failing.AccountId);
 
         var run = await RunAsync(sender, failing.DueDate.AddDays(30));
 
@@ -33,7 +33,7 @@ public sealed class DunningOneAccountFailsTests : IClassFixture<PostgresFixture>
     public async Task RunAsync_WhenTheFailedSendWorksAgain_SendsItOnTheNextRun()
     {
         var failing = await IssuedInvoiceAsync(_postgres, units: 0);
-        await RunAsync(new FailingReminderSender(failing.AccountId, new FormatException("the address cannot be read")), failing.DueDate.AddDays(7));
+        await RunAsync(new FailingReminderSender(new FormatException("the address cannot be read"), failing.AccountId), failing.DueDate.AddDays(7));
         var sender = new RecordingReminderSender();
 
         await DunAsync(_postgres, failing.DueDate.AddDays(7), sender);
@@ -42,10 +42,24 @@ public sealed class DunningOneAccountFailsTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task RunAsync_WhenTheDatabaseRefusesOneAccountsValue_StillRemindsTheOthers()
+    {
+        var failing = await IssuedInvoiceAsync(_postgres, units: 0);
+        var other = await IssuedInvoiceAsync(_postgres, units: 0);
+        var refused = new PostgresException("value too long", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation);
+        var sender = new FailingReminderSender(refused, failing.AccountId);
+
+        var run = await RunAsync(sender, failing.DueDate.AddDays(7));
+
+        Assert.Equal(1, run.RemindersFailed);
+        Assert.Contains(other.AccountId, sender.Sent);
+    }
+
+    [Fact]
     public async Task RunAsync_WhenTheDatabaseIsDownDuringASend_StopsTheRun()
     {
         var failing = await IssuedInvoiceAsync(_postgres, units: 0);
-        var sender = new FailingReminderSender(failing.AccountId, new InvalidOperationException("send", new NpgsqlException("connection lost")));
+        var sender = new FailingReminderSender(new InvalidOperationException("send", new NpgsqlException("connection lost")), failing.AccountId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(sender, failing.DueDate.AddDays(30)));
 

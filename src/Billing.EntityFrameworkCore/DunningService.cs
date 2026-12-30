@@ -14,6 +14,7 @@ public sealed class DunningService
     public static readonly Actor SystemActor = new("system", Guid.Empty);
 
     private const int ProgressEvery = 100;
+    private const int FailedAccountsOfACommonFault = 2;
 
     private static readonly Action<ILogger, int, int, Exception?> LogProgress = LoggerMessage.Define<int, int>(
         LogLevel.Information,
@@ -61,7 +62,8 @@ public sealed class DunningService
                 $"The global automatic hold setting cannot be read; the due holds of {holds.WaitingForGlobalSetting} accounts wait for it.");
         }
 
-        return new DunningRun(reminders.Sent, holds.Placed) { RemindersFailed = reminders.Failed, HoldsFailed = holds.Failed };
+        ThrowWhenEveryAccountFailed(reminders, holds);
+        return new DunningRun(reminders.Sent, holds.Placed) { RemindersFailed = reminders.Failed, HoldsFailed = holds.FailedAccounts.Count };
     }
 
     /// <summary>Places a non-payment hold on one account under the same rules as a run; true when one was placed.</summary>
@@ -77,6 +79,19 @@ public sealed class DunningService
             cancellationToken);
     }
 
+    private static void ThrowWhenEveryAccountFailed(ReminderCounts reminders, HoldCounts holds)
+    {
+        var failed = reminders.FailedAccounts.Union(holds.FailedAccounts).Count();
+        if (NoneSucceeded(reminders.FailedAccounts.Count, reminders.Sent)
+            || NoneSucceeded(holds.FailedAccounts.Count, holds.Decided)
+            || NoneSucceeded(failed, reminders.Sent + holds.Decided))
+        {
+            throw new InvalidOperationException($"No reminder or no hold succeeded, {failed} accounts failed; suspect a common fault.");
+        }
+    }
+
+    private static bool NoneSucceeded(int failedAccounts, int succeeded) => succeeded == 0 && failedAccounts >= FailedAccountsOfACommonFault;
+
     private static int StageOn(DateOnly dueDate, DateOnly today) =>
         today.DayNumber - dueDate.DayNumber >= SecondReminderDays ? SecondReminderDays : FirstReminderDays;
 
@@ -86,6 +101,7 @@ public sealed class DunningService
             .ToLookup(row => row.InvoiceId, row => row.DaysAfterDue);
         var count = 0;
         var failed = 0;
+        var failedAccounts = new HashSet<Guid>();
         for (var index = 0; index < unpaid.Count; index++)
         {
             var invoice = unpaid[index];
@@ -101,6 +117,7 @@ public sealed class DunningService
                 else
                 {
                     failed++;
+                    failedAccounts.Add(invoice.AccountId);
                 }
             }
 
@@ -110,7 +127,7 @@ public sealed class DunningService
             }
         }
 
-        return new ReminderCounts(count, failed);
+        return new ReminderCounts(count, failed, failedAccounts);
     }
 
     private async Task<bool> TrySendAsync(OpenInvoice invoice, int stage, CancellationToken cancellationToken)
@@ -132,7 +149,8 @@ public sealed class DunningService
         var lastHoldDue = today.AddDays(-HoldDays);
         var overdueByAccount = unpaid.Where(invoice => invoice.DueDate <= lastHoldDue).GroupBy(invoice => invoice.AccountId);
         var placed = 0;
-        var failed = 0;
+        var decided = 0;
+        var failed = new HashSet<Guid>();
         var waitingForGlobal = 0;
         foreach (var account in overdueByAccount)
         {
@@ -142,6 +160,8 @@ public sealed class DunningService
                 {
                     placed++;
                 }
+
+                decided++;
             }
             catch (JsonException unreadable)
             {
@@ -151,13 +171,13 @@ public sealed class DunningService
                 }
                 else
                 {
-                    failed++;
+                    failed.Add(account.Key);
                     LogHoldFailed(_logger, account.Key, unreadable);
                 }
             }
         }
 
-        return new HoldCounts(placed, failed, waitingForGlobal);
+        return new HoldCounts(placed, decided, failed, waitingForGlobal);
     }
 
     private async Task<bool> PlaceLockedAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken)
@@ -190,7 +210,7 @@ public sealed class DunningService
         return true;
     }
 
-    private sealed record ReminderCounts(int Sent, int Failed);
+    private sealed record ReminderCounts(int Sent, int Failed, IReadOnlySet<Guid> FailedAccounts);
 
-    private sealed record HoldCounts(int Placed, int Failed, int WaitingForGlobalSetting);
+    private sealed record HoldCounts(int Placed, int Decided, IReadOnlySet<Guid> FailedAccounts, int WaitingForGlobalSetting);
 }
