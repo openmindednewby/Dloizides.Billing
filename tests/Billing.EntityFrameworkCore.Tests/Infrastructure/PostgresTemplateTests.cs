@@ -60,6 +60,18 @@ public sealed class PostgresTemplateTests : IClassFixture<PostgresFixture>, IAsy
     }
 
     [Fact]
+    public async Task CloneAsync_WhenTemplateWasDropped_RebuildsIt()
+    {
+        await using var first = await Template(CountedMigrateAsync).CloneAsync(Label);
+        await Template(CountedMigrateAsync).DropAsync();
+
+        await using var second = await Template(CountedMigrateAsync).CloneAsync(Label);
+
+        Assert.Equal(2, _migrations);
+        Assert.Empty(await PendingMigrationsAsync(second));
+    }
+
+    [Fact]
     public async Task DisposeAsync_WithPooledConnection_DropsTheClone()
     {
         var clone = await Template(CountedMigrateAsync).CloneAsync(Label);

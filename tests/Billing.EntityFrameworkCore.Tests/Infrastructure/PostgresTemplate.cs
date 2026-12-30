@@ -26,8 +26,15 @@ public sealed class PostgresTemplate
 
     public async Task<PostgresDatabase> CloneAsync(string label)
     {
-        await BuildOnceAsync();
-        return await PostgresDatabase.CreateAsync(_adminConnectionString, $"{_repo}_{label}", Name);
+        try
+        {
+            return await CopyAsync(label);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            await BuildOnceAsync();
+            return await CopyAsync(label);
+        }
     }
 
     public async Task DropAsync()
@@ -37,14 +44,12 @@ public sealed class PostgresTemplate
         await PostgresAdmin.ExecuteAsync(admin, $"DROP DATABASE IF EXISTS \"{Name}\" WITH (FORCE)");
     }
 
+    private Task<PostgresDatabase> CopyAsync(string label) =>
+        PostgresDatabase.CreateAsync(_adminConnectionString, $"{_repo}_{label}", Name);
+
     private async Task BuildOnceAsync()
     {
         await using var admin = await PostgresAdmin.OpenAsync(_adminConnectionString);
-        if (await PostgresAdmin.DatabaseExistsAsync(admin, Name))
-        {
-            return;
-        }
-
         await PostgresAdmin.LockAsync(admin, Name);
         if (await PostgresAdmin.DatabaseExistsAsync(admin, Name))
         {
