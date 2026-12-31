@@ -1,7 +1,7 @@
+using Billing.EntityFrameworkCore.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Testcontainers.PostgreSql;
 
 namespace Billing.EntityFrameworkCore.Tests.Invoicing;
 
@@ -9,12 +9,29 @@ public sealed class BillingInvoicingMigrationTests : IAsyncLifetime
 {
     private const string PreviousMigration = "20261223075436_BillingActorFields";
     private const string InvoicingMigration = "20261224102301_BillingInvoicing";
+    private const string DatabasePrefix = $"{BillingSchema.Repo}_migration";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private PostgresServer? _server;
+    private PostgresDatabase? _database;
 
-    public Task InitializeAsync() => _container.StartAsync();
+    public async Task InitializeAsync()
+    {
+        _server = await PostgresServer.StartAsync(PostgresFixture.ContainerImage);
+        _database = await PostgresDatabase.CreateEmptyAsync(_server.AdminConnectionString, DatabasePrefix);
+    }
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    public async Task DisposeAsync()
+    {
+        if (_database is not null)
+        {
+            await _database.DisposeAsync();
+        }
+
+        if (_server is not null)
+        {
+            await _server.DisposeAsync();
+        }
+    }
 
     [Fact]
     public async Task Up_WhenAppliedOnPreviousMigration_CreatesAppendOnlyInvoiceTables()
@@ -55,5 +72,5 @@ public sealed class BillingInvoicingMigrationTests : IAsyncLifetime
             """).SingleAsync();
 
     private BillingDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<BillingDbContext>().UseNpgsql(_container.GetConnectionString()).Options);
+        BillingSchema.CreateContext(_database?.ConnectionString ?? throw new InvalidOperationException("The database has not been created."));
 }
