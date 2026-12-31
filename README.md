@@ -18,6 +18,8 @@ The package knows charge kinds (one-off, per period, per unit, per seat-day), ne
 - `RatingInput.UsageEvents` is now empty; usage arrives in `RatingInput.UsageBuckets`. A custom `IRatingEngine` that reads only `UsageEvents` bills zero uses.
 - Drafts returned by the month close are no longer tracked by the caller's context.
 
+Next release: one reminder that cannot be sent no longer stops `DunningService.RunAsync`. It is logged, counted in `DunningRun.RemindersFailed` and tried again on the next run. An unreadable hold setting of one account is logged and counted in `DunningRun.HoldsFailed`; the other holds go on. An unreadable global hold setting makes the run throw `InvalidOperationException` after every account was tried. So does a run in which reminders or holds failed for two or more accounts and succeeded for none. A value the database refuses counts as that account's failure. Any other database, network, timeout or cancellation error still stops the run. When `RunAsync` throws, the caller gets no `DunningRun`, so no counts; what the run already did stays done, so the caller still saves the audit entries it wrote.
+
 ## Tests
 
 ```bash
