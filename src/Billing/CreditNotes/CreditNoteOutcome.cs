@@ -10,4 +10,5 @@ public enum CreditNoteOutcome
     ExceedsInvoiced,
     Conflict,
     InvalidOperationId,
+    InvalidAmount,
 }

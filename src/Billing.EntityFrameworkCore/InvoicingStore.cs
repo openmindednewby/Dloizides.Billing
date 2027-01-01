@@ -11,10 +11,12 @@ internal sealed class InvoicingStore
     private const string DraftPerMonthIndex = "IX_InvoiceDrafts_AccountId_Month";
 
     private readonly BillingDbContext _context;
+    private readonly ExtraChargeStore _extraCharges;
 
     public InvoicingStore(BillingDbContext context)
     {
         _context = context;
+        _extraCharges = new ExtraChargeStore(context);
     }
 
     public static string NumberOf(string series, int year, int sequence) =>
@@ -127,6 +129,7 @@ internal sealed class InvoicingStore
             Settings = settings,
             UsageEvents = [],
             UsageBuckets = await UnbilledUsage(account.AccountId, UtcDay.Start(ledgerStart), endUtc).ToListAsync(cancellationToken),
+            ExtraCharges = await _extraCharges.ForRatingAsync([account.AccountId], cancellationToken),
             SeatChanges = await _context.SeatChanges.AsNoTracking().Where(row => row.AccountId == account.AccountId && row.AtUtc < endUtc).OrderBy(row => row.Id).ToListAsync(cancellationToken),
             Holds = [],
             InvoicedMonths = invoiced,

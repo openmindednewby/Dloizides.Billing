@@ -16,6 +16,7 @@ internal sealed class RatingScenario
     private readonly List<SeatChange> _seatChanges = [];
     private readonly List<HoldInterval> _holds = [];
     private readonly List<BillingMonth> _invoiced = [];
+    private readonly List<ExtraCharge> _extraCharges = [];
     private readonly DateOnly _activation;
     private VatTreatment? _vat = Standard19;
     private long _nextRowId = 1;
@@ -97,6 +98,12 @@ internal sealed class RatingScenario
         return this;
     }
 
+    public RatingScenario Once(long id, string name, decimal amount, BillingMonth month) =>
+        Extra(new ExtraCharge { Id = id, OperationId = Guid.NewGuid(), AccountId = AccountId, Name = name, Amount = amount, Kind = ChargeKind.OneOff, FirstMonth = month, AddedBy = Master, AddedAtUtc = Utc(2026, 12, 1) });
+
+    public RatingScenario Monthly(long id, string name, decimal amount, BillingMonth firstMonth, BillingMonth? lastMonth = null, DateTime? removedAtUtc = null) =>
+        Extra(new ExtraCharge { Id = id, OperationId = Guid.NewGuid(), AccountId = AccountId, Name = name, Amount = amount, Kind = ChargeKind.PerPeriod, FirstMonth = firstMonth, LastMonth = lastMonth, RemovedAtUtc = removedAtUtc, AddedBy = Master, AddedAtUtc = Utc(2026, 12, 1) });
+
     public RatingScenario Vat(VatTreatment? treatment)
     {
         _vat = treatment;
@@ -114,6 +121,7 @@ internal sealed class RatingScenario
         SeatChanges = _seatChanges.ToList(),
         Holds = _holds.ToList(),
         InvoicedMonths = _invoiced.ToList(),
+        ExtraCharges = _extraCharges.ToList(),
         Vat = _vat,
     };
 
@@ -124,6 +132,12 @@ internal sealed class RatingScenario
 
     public static DateTime Utc(int year, int month, int day, int hour = 0, int minute = 0, int second = 0) =>
         new(year, month, day, hour, minute, second, DateTimeKind.Utc);
+
+    private RatingScenario Extra(ExtraCharge charge)
+    {
+        _extraCharges.Add(charge);
+        return this;
+    }
 
     private static BillingSetting Setting(string key, string valueJson, DateOnly effectiveFrom, SettingScope scope) => new()
     {

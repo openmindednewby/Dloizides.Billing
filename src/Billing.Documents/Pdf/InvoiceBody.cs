@@ -10,6 +10,7 @@ internal static class InvoiceBody
     private const double HeaderRuleWidth = 1.5;
     private const double RuleWidth = 0.75;
     private const double DescriptionMm = 96;
+    private const double CellPaddingMm = 4;
     private const double QuantityMm = 20;
     private const double UnitPriceMm = 30;
     private const double AmountMm = 32;
@@ -95,7 +96,7 @@ internal static class InvoiceBody
         row.BottomPadding = Unit.FromMillimeter(2);
         row.Borders.Bottom.Width = RuleWidth;
         row.Borders.Bottom.Color = InvoiceStyles.Rule;
-        InvoiceStyles.AddBold(row.Cells[0], line.Description);
+        WideWords.AddBold(row.Cells[0].AddParagraph(), line.Description, Unit.FromMillimeter(DescriptionMm - CellPaddingMm).Point);
         string[] numbers = [InvoiceText.Quantity(line.Quantity), InvoiceText.Money(line.UnitAmount, currency), InvoiceText.Money(line.Amount, currency)];
         for (var index = 0; index < numbers.Length; index++)
         {

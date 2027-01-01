@@ -40,6 +40,21 @@ internal sealed class MoneyStore
             .Select(group => new CreditedLine { InvoiceLineId = group.Key, Quantity = group.Sum(line => line.Quantity), Net = group.Sum(line => line.Net) })
             .ToDictionaryAsync(line => line.InvoiceLineId, cancellationToken);
 
+    public async Task<IReadOnlyList<InvoiceLineCredit>> LineCreditsAsync(long invoiceId, CancellationToken cancellationToken)
+    {
+        var credited = await CreditedLinesAsync(invoiceId, cancellationToken);
+        var lines = await _context.InvoiceLines
+            .Where(line => line.InvoiceId == invoiceId)
+            .OrderBy(line => line.Position)
+            .Select(line => new { line.Id, line.Net })
+            .ToListAsync(cancellationToken);
+        return lines.ConvertAll(line =>
+        {
+            var creditedNet = credited.TryGetValue(line.Id, out var before) ? -before.Net : 0m;
+            return new InvoiceLineCredit(line.Id, creditedNet, line.Net - creditedNet);
+        });
+    }
+
     public Task<PaymentRecord?> PaymentByOperationAsync(Guid accountId, Guid operationId, CancellationToken cancellationToken) =>
         _context.PaymentRecords
             .AsNoTracking()

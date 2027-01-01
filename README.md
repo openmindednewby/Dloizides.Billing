@@ -20,6 +20,15 @@ The package knows charge kinds (one-off, per period, per unit, per seat-day), ne
 
 Next release: one reminder that cannot be sent no longer stops `DunningService.RunAsync`. It is logged, counted in `DunningRun.RemindersFailed` and tried again on the next run. An unreadable hold setting of one account is logged and counted in `DunningRun.HoldsFailed`; the other holds go on. An unreadable global hold setting makes the run throw `InvalidOperationException` after every account was tried. So does a run in which reminders or holds failed for two or more accounts and succeeded for none. A value the database refuses counts as that account's failure. Any other database, network, timeout or cancellation error still stops the run. When `RunAsync` throws, the caller gets no `DunningRun`, so no counts; what the run already did stays done, so the caller still saves the audit entries it wrote.
 
+0.6.0: extra charges. A named amount is billed once or every month, on its own line, after the other lines of its month.
+
+- `ExtraChargeService` adds, replaces, ends and removes them, writes the audit and recalculates open drafts. `ExtraChargeReader` lists them.
+- Their codes are `once:id` and `monthly:id`. Rated, invoice and credit note lines have an optional `Name`; it is null for the other codes.
+- A caller that builds its own `RatingInput` must fill `ExtraCharges` from `ExtraChargeReader.ForRatingAsync`, or its total differs from the invoice. A custom `IRatingEngine` must rate them.
+- `ChargeCode.ExtraChargeKind` says once or every month for a stored line; it is null for the other codes.
+- `CreditLineRequest.OfAmount` credits a net amount in cents instead of a quantity. Such a note line keeps a rounded share as `Quantity`, so print its `Net`, not quantity times unit amount. `InvoiceBalanceReader.LineCreditsAsync` reads what was credited and what is left of each line.
+- Older versions cannot read a draft or invoice that holds an extra charge.
+
 ## Tests
 
 ```bash

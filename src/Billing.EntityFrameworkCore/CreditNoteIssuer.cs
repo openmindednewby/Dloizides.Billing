@@ -54,11 +54,23 @@ public sealed class CreditNoteIssuer
             cancellationToken);
     }
 
+    private static CreditLineRequest Merge(IGrouping<long, CreditLineRequest> sameLine) =>
+        new(sameLine.Key, sameLine.Sum(want => want.Quantity))
+        {
+            Amount = sameLine.Any(want => want.Amount is not null) ? sameLine.Sum(want => want.Amount ?? 0m) : null,
+        };
+
+    private static bool HasCreditLeft(InvoiceLine line, CreditedLine? before)
+    {
+        var left = CreditPart.Left(line, before);
+        return left.Quantity > 0m && (before is null || left.Net < 0m);
+    }
+
     private static CreditPlan Plan(IssuedInvoice invoice, IReadOnlyDictionary<long, CreditedLine> credited, IReadOnlyList<CreditLineRequest>? requested)
     {
         var wanted = requested is null
-            ? invoice.Lines.Select(line => new CreditLineRequest(line.Id, line.Quantity - (credited.GetValueOrDefault(line.Id)?.Quantity ?? 0m))).Where(want => want.Quantity > 0m).ToList()
-            : requested.GroupBy(want => want.InvoiceLineId).Select(group => new CreditLineRequest(group.Key, group.Sum(want => want.Quantity))).ToList();
+            ? invoice.Lines.Where(line => HasCreditLeft(line, credited.GetValueOrDefault(line.Id))).Select(line => new CreditLineRequest(line.Id, CreditPart.Left(line, credited.GetValueOrDefault(line.Id)).Quantity)).ToList()
+            : requested.GroupBy(want => want.InvoiceLineId).Select(Merge).ToList();
         if (wanted.Count == 0)
         {
             return CreditPlan.Refused(CreditNoteOutcome.ExceedsInvoiced);
@@ -73,23 +85,13 @@ public sealed class CreditNoteIssuer
                 return CreditPlan.Refused(CreditNoteOutcome.LineNotFound);
             }
 
-            if (want.Quantity <= 0m)
+            var part = CreditPart.Of(want, line, credited.GetValueOrDefault(line.Id));
+            if (part.Refusal is { } refusal)
             {
-                return CreditPlan.Refused(CreditNoteOutcome.InvalidQuantity);
+                return CreditPlan.Refused(refusal);
             }
 
-            var before = credited.GetValueOrDefault(line.Id);
-            var remainingQuantity = line.Quantity - (before?.Quantity ?? 0m);
-            if (want.Quantity > remainingQuantity)
-            {
-                return CreditPlan.Refused(CreditNoteOutcome.ExceedsInvoiced);
-            }
-
-            var remainingCredit = -(line.Net + (before?.Net ?? 0m));
-            var net = want.Quantity == remainingQuantity
-                ? remainingCredit
-                : Math.Max(CreditNoteMath.LineNet(new CreditQuantity(want.Quantity, line.UnitAmount)), remainingCredit);
-            lines.Add(new CreditNoteLine { Position = lines.Count, InvoiceLineId = line.Id, Code = line.Code, Quantity = want.Quantity, UnitAmount = line.UnitAmount, Net = net });
+            lines.Add(new CreditNoteLine { Position = lines.Count, InvoiceLineId = line.Id, Code = line.Code, Name = line.Name, Quantity = part.Quantity, UnitAmount = line.UnitAmount, Net = part.Net });
         }
 
         return new CreditPlan(Refusal: null, lines);

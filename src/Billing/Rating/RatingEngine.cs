@@ -12,10 +12,13 @@ public sealed class RatingEngine : IRatingEngine
 
         var settings = new SettingBook(input.Settings, input.AccountId, input.Mode);
         var rater = new PeriodRater(new PriceBook(input.Prices), new SeatDays(input.SeatChanges, input.Holds));
-        var periodLines = MonthsToRate(input)
+        var months = MonthsToRate(input).ToList();
+        var periodLines = months
             .SelectMany(month => rater.Rate(month, input.ActivationDate, settings.ModeFor(month)))
             .Concat(UnitLines.For(input, settings.LedgerStartFor(input.Month)))
+            .Concat(ExtraChargeLines.For(input, months, settings))
             .OrderBy(line => BillingMonth.Of(line.From).Start)
+            .ThenBy(line => line.Code.ExtraChargeId ?? 0L)
             .ThenBy(line => line.Code.Kind)
             .ThenBy(line => line.Code.Value, StringComparer.Ordinal)
             .ThenBy(line => line.From)

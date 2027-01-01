@@ -49,6 +49,7 @@ public sealed class BillingSettingsTests : IClassFixture<PostgresFixture>
 
         Assert.Equal(1, await CountAsync(context, "SELECT count(*)::int AS \"Value\" FROM information_schema.tables WHERE table_schema = 'billing' AND table_name = 'BillingSettings'"));
         Assert.Equal(2, await CountAsync(context, "SELECT count(*)::int AS \"Value\" FROM pg_trigger WHERE tgname IN ('BillingSettings_reject_mutation', 'BillingSettings_reject_truncate')"));
+        await migrator.MigrateAsync();
     }
 
     private static (string Previous, string Settings) SettingsMigrationAndPrevious(BillingDbContext context)
