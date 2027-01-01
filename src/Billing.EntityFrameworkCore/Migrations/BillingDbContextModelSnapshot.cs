@@ -265,6 +265,10 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.Property<long>("InvoiceLineId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<decimal>("Net")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -305,6 +309,84 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.HasKey("Series", "Year");
 
                     b.ToTable("DocumentSeries", "billing");
+                });
+
+            modelBuilder.Entity("Billing.ExtraCharge", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("AddedLastMonth")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateOnly>("FirstMonth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("LastMonth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ReplacesId")
+                        .HasColumnType("bigint");
+
+                    b.ComplexProperty<Dictionary<string, object>>("AddedBy", "Billing.ExtraCharge.AddedBy#Actor", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<Guid>("TenantId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("AddedByTenantId");
+
+                            b1.Property<string>("UserId")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("AddedByUserId");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacesId");
+
+                    b.HasIndex("AccountId", "OperationId")
+                        .IsUnique();
+
+                    b.ToTable("ExtraCharges", "billing", t =>
+                        {
+                            t.HasCheckConstraint("CK_ExtraCharges_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_ExtraCharges_Kind", "\"Kind\" = 'PerPeriod' OR (\"Kind\" = 'OneOff' AND \"LastMonth\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ExtraCharges_Months", "\"LastMonth\" IS NULL OR \"LastMonth\" >= \"FirstMonth\"");
+                        });
                 });
 
             modelBuilder.Entity("Billing.InvoiceDraft", b =>
@@ -375,6 +457,10 @@ namespace Billing.EntityFrameworkCore.Migrations
                     b.PrimitiveCollection<long[]>("LedgerRowIds")
                         .IsRequired()
                         .HasColumnType("bigint[]");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<decimal>("Net")
                         .HasPrecision(18, 2)
@@ -773,6 +859,20 @@ namespace Billing.EntityFrameworkCore.Migrations
                         .HasForeignKey("InvoiceLineId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Billing.ExtraCharge", b =>
+                {
+                    b.HasOne("Billing.BillingAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Billing.ExtraCharge", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Billing.InvoiceDraft", b =>

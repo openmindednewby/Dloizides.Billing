@@ -16,6 +16,8 @@ public sealed record RatingInput
 
     public IReadOnlyList<UsageBucket> UsageBuckets { get; init; } = [];
 
+    public IReadOnlyList<ExtraCharge> ExtraCharges { get; init; } = [];
+
     public required IReadOnlyList<SeatChange> SeatChanges { get; init; }
 
     public required IReadOnlyList<HoldInterval> Holds { get; init; }

@@ -54,11 +54,23 @@ public sealed class CreditNoteIssuer
             cancellationToken);
     }
 
+    private static CreditLineRequest Merge(IGrouping<long, CreditLineRequest> sameLine) =>
+        new(sameLine.Key, sameLine.Sum(want => want.Quantity))
+        {
+            Amount = sameLine.Any(want => want.Amount is not null) ? sameLine.Sum(want => want.Amount ?? 0m) : null,
+        };
+
+    private static bool HasCreditLeft(InvoiceLine line, CreditedLine? before)
+    {
+        var left = CreditPart.Left(line, before);
+        return left.Quantity > 0m && (before is null || left.Net < 0m);
+    }
+
     private static CreditPlan Plan(IssuedInvoice invoice, IReadOnlyDictionary<long, CreditedLine> credited, IReadOnlyList<CreditLineRequest>? requested)
     {
         var wanted = requested is null
-            ? invoice.Lines.Select(line => new CreditLineRequest(line.Id, line.Quantity - (credited.GetValueOrDefault(line.Id)?.Quantity ?? 0m))).Where(want => want.Quantity > 0m).ToList()
-            : requested.GroupBy(want => want.InvoiceLineId).Select(group => new CreditLineRequest(group.Key, group.Sum(want => want.Quantity))).ToList();
+            ? invoice.Lines.Where(line => HasCreditLeft(line, credited.GetValueOrDefault(line.Id))).Select(line => new CreditLineRequest(line.Id, CreditPart.Left(line, credited.GetValueOrDefault(line.Id)).Quantity)).ToList()
+            : requested.GroupBy(want => want.InvoiceLineId).Select(Merge).ToList();
         if (wanted.Count == 0)
         {
             return CreditPlan.Refused(CreditNoteOutcome.ExceedsInvoiced);
@@ -73,23 +85,13 @@ public sealed class CreditNoteIssuer
                 return CreditPlan.Refused(CreditNoteOutcome.LineNotFound);
             }
 
-            if (want.Quantity <= 0m)
+            var part = CreditPart.Of(want, line, credited.GetValueOrDefault(line.Id));
+            if (part.Refusal is { } refusal)
             {
-                return CreditPlan.Refused(CreditNoteOutcome.InvalidQuantity);
+                return CreditPlan.Refused(refusal);
             }
 
-            var before = credited.GetValueOrDefault(line.Id);
-            var remainingQuantity = line.Quantity - (before?.Quantity ?? 0m);
-            if (want.Quantity > remainingQuantity)
-            {
-                return CreditPlan.Refused(CreditNoteOutcome.ExceedsInvoiced);
-            }
-
-            var remainingCredit = -(line.Net + (before?.Net ?? 0m));
-            var net = want.Quantity == remainingQuantity
-                ? remainingCredit
-                : Math.Max(CreditNoteMath.LineNet(new CreditQuantity(want.Quantity, line.UnitAmount)), remainingCredit);
-            lines.Add(new CreditNoteLine { Position = lines.Count, InvoiceLineId = line.Id, Code = line.Code, Quantity = want.Quantity, UnitAmount = line.UnitAmount, Net = net });
+            lines.Add(new CreditNoteLine { Position = lines.Count, InvoiceLineId = line.Id, Code = line.Code, Name = line.Name, Quantity = part.Quantity, UnitAmount = line.UnitAmount, Net = part.Net });
         }
 
         return new CreditPlan(Refusal: null, lines);
@@ -104,6 +106,12 @@ public sealed class CreditNoteIssuer
         return new CreditNoteTotals(planned.Net, vat, planned.Net + vat);
     }
 
+    private static List<StoredCredit> AsStored(IEnumerable<CreditNoteLine> lines) =>
+        lines
+            .OrderBy(line => line.InvoiceLineId)
+            .Select(line => new StoredCredit(line.InvoiceLineId, CreditPart.StoredQuantity(line.Quantity), line.Net))
+            .ToList();
+
     private static string AfterJson(CreditNote note) =>
         JsonSerializer.Serialize(new IssuedCreditNote(note.Number, note.InvoiceId, note.IssueDate, note.Reason, note.Net, note.VatAmount, note.Gross));
 
@@ -116,8 +124,17 @@ public sealed class CreditNoteIssuer
 
         var replays = note.AccountId == accountId
             && note.InvoiceId == write.Request.InvoiceId
-            && string.Equals(note.Reason, write.Request.Reason, StringComparison.Ordinal);
+            && string.Equals(note.Reason, write.Request.Reason, StringComparison.Ordinal)
+            && await CreditsTheSameAsync(note, write.Request.Lines, cancellationToken);
         return new ExecutionResult<CreditNoteResult>(successful: true, result: replays ? new CreditNoteResult(CreditNoteOutcome.Issued, note) : new CreditNoteResult(CreditNoteOutcome.Conflict));
+    }
+
+    private async Task<bool> CreditsTheSameAsync(CreditNote note, IReadOnlyList<CreditLineRequest>? requested, CancellationToken cancellationToken)
+    {
+        var invoice = await _store.InvoiceWithLinesAsync(note.InvoiceId, cancellationToken);
+        var creditedBefore = await _store.CreditedLinesAsync(note.InvoiceId, cancellationToken, note.Id);
+        var plan = Plan(invoice, creditedBefore, requested);
+        return plan.Refusal is null && AsStored(plan.Lines).SequenceEqual(AsStored(note.Lines));
     }
 
     private async Task<CreditNoteResult> IssueLockedAsync(CreditWrite write, CancellationToken cancellationToken)
@@ -160,6 +177,8 @@ public sealed class CreditNoteIssuer
     }
 
     private sealed record IssuedCreditNote(string Number, long InvoiceId, DateOnly IssueDate, string Reason, decimal Net, decimal VatAmount, decimal Gross);
+
+    private sealed record StoredCredit(long InvoiceLineId, decimal Quantity, decimal Net);
 
     private sealed record CreditWrite(CreditNoteRequest Request, DateOnly IssueDate, Actor Issuer, Guid OperationId);
 

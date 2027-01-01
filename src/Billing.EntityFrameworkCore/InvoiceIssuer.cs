@@ -85,6 +85,7 @@ public sealed class InvoiceIssuer
             {
                 Position = position,
                 Code = line.Code,
+                Name = line.Name,
                 Quantity = line.Quantity,
                 UnitAmount = line.UnitAmount,
                 From = line.From,

@@ -1,8 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Billing.Rating;
 
 public sealed record RatedLine
 {
     public required ChargeCode Code { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
 
     public required decimal Quantity { get; init; }
 

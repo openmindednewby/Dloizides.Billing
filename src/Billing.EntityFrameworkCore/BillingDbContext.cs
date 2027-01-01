@@ -16,6 +16,8 @@ public sealed class BillingDbContext : DbContext
 
     public DbSet<PriceSchedule> PriceSchedules => Set<PriceSchedule>();
 
+    public DbSet<ExtraCharge> ExtraCharges => Set<ExtraCharge>();
+
     public DbSet<UsageEvent> UsageEvents => Set<UsageEvent>();
 
     public DbSet<SeatChange> SeatChanges => Set<SeatChange>();

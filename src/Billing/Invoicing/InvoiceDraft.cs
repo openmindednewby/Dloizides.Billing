@@ -63,6 +63,7 @@ public sealed class InvoiceDraft
 
     private static bool SameLine(RatedLine drafted, RatedLine rated) =>
         drafted.Code == rated.Code
+        && string.Equals(drafted.Name, rated.Name, StringComparison.Ordinal)
         && drafted.Quantity == rated.Quantity
         && drafted.UnitAmount == rated.UnitAmount
         && drafted.From == rated.From

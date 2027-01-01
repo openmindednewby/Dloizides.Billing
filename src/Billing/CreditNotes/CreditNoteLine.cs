@@ -13,6 +13,8 @@ public sealed class CreditNoteLine
 
     public required ChargeCode Code { get; init; }
 
+    public string? Name { get; init; }
+
     public required decimal Quantity { get; init; }
 
     public required decimal UnitAmount { get; init; }

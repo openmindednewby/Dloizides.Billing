@@ -9,6 +9,7 @@ internal static class InvoiceStyles
     public const string Label = "Label";
     public const string DocType = "DocType";
     public const string IssuerName = "IssuerName";
+    public const double TextFontSize = 9.5;
 
     public static readonly Color Ink = new(0x1A, 0x22, 0x33);
     public static readonly Color MutedInk = new(0x5B, 0x64, 0x72);
@@ -19,7 +20,7 @@ internal static class InvoiceStyles
     {
         var normal = document.Styles[StyleNames.Normal] ?? throw new InvalidOperationException("MigraDoc document has no Normal style.");
         normal.Font.Name = InvoiceFontResolver.FamilyName;
-        normal.Font.Size = 9.5;
+        normal.Font.Size = TextFontSize;
         normal.Font.Color = Ink;
         normal.ParagraphFormat.LineSpacingRule = LineSpacingRule.Multiple;
         normal.ParagraphFormat.LineSpacing = 1.2;
