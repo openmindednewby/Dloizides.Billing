@@ -30,18 +30,23 @@ public sealed class ExtraChargeService
         _clock = clock ?? TimeProvider.System;
     }
 
-    /// <summary>Adds one charge once per operation id; with ReplacesId the old charge stops the month before the new one starts.</summary>
+    /// <summary>Adds one charge once per operation id; with ReplacesId every earlier charge of that chain stops before the new one starts.</summary>
     public async Task<ExtraChargeResult> AddAsync(ExtraChargeRequest request, Actor actor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (ExtraChargeLimits.Problem(request) is { } problem)
+        var problem = ExtraChargeLimits.Problem(request);
+        if (problem == ExtraChargeOutcome.InvalidOperationId)
         {
-            return new ExtraChargeResult(problem);
+            return new ExtraChargeResult(ExtraChargeOutcome.InvalidOperationId);
         }
 
-        var wanted = request with { Name = request.Name.Trim() };
+        var wanted = problem == ExtraChargeOutcome.InvalidName ? request : request with { Name = request.Name.Trim() };
         var change = new Change(wanted.AccountId, actor, NowUtc());
-        return await RunAsync(change, token => AddLockedAsync(change, wanted, token), token => StoredAsync(wanted, token), cancellationToken);
+        return await RunAsync(
+            change,
+            token => problem is { } refusal ? Task.FromResult(new ExtraChargeResult(refusal)) : AddLockedAsync(change, wanted, token),
+            token => StoredAsync(wanted, token),
+            cancellationToken);
     }
 
     /// <summary>Sets or clears the last month of a monthly charge; an invoiced month is never cut off or reopened.</summary>
@@ -51,7 +56,7 @@ public sealed class ExtraChargeService
         return RunAsync(change, token => EndLockedAsync(change, chargeId, lastMonth, token), _ => Task.FromResult(Found(charge: null)), cancellationToken);
     }
 
-    /// <summary>Removes a charge that is on no issued invoice; the audit keeps it.</summary>
+    /// <summary>Removes a charge that is on no issued invoice; one it had replaced stays ended and is named in the result.</summary>
     public Task<ExtraChargeResult> RemoveAsync(Guid accountId, long chargeId, Actor actor, CancellationToken cancellationToken)
     {
         var change = new Change(accountId, actor, NowUtc());
@@ -63,7 +68,7 @@ public sealed class ExtraChargeService
                 triedBefore = true;
                 return RemoveLockedAsync(change, chargeId, token);
             },
-            async token => Found(triedBefore ? await _store.RemovedAtAsync(accountId, chargeId, change.AtUtc, token) : null),
+            async token => triedBefore ? await StoredRemovalAsync(change, chargeId, token) : Found(charge: null),
             cancellationToken);
     }
 
@@ -142,34 +147,37 @@ public sealed class ExtraChargeService
         _store.Add(charge);
         await _invoicing.SaveAsync(cancellationToken);
         var action = replaced.BeforeJson is null ? AddedAction : ReplacedAction;
-        return await FinishAsync(change, charge, new AuditedStep(action, replaced.BeforeJson, ExtraChargeAudit.Json(charge)), cancellationToken);
+        var step = new AuditedStep(action, replaced.BeforeJson, ExtraChargeAudit.Json(charge));
+        return await FinishAsync(change, charge, [.. replaced.OtherSteps, step], cancellationToken);
     }
 
-    private async Task<Replaced> ReplaceAsync(Change change, ExtraChargeRequest request, CancellationToken cancellationToken)
+    private async Task<ExtraChargeReplacement> ReplaceAsync(Change change, ExtraChargeRequest request, CancellationToken cancellationToken)
     {
         if (request.ReplacesId is not { } oldId)
         {
-            return new Replaced(Refusal: null, BeforeJson: null);
+            return ExtraChargeReplacement.None;
         }
 
-        if (await _store.LiveAsync(change.AccountId, oldId, cancellationToken) is not { } old)
+        if (await FindAsync(change.AccountId, oldId, cancellationToken) is not { } found)
         {
-            return new Replaced(ExtraChargeOutcome.ChargeNotFound, BeforeJson: null);
+            return ExtraChargeReplacement.Refused(ExtraChargeOutcome.ChargeNotFound);
         }
 
-        if (await _store.LiveReplacementAsync(oldId, cancellationToken) is not null)
-        {
-            return new Replaced(ExtraChargeOutcome.AlreadyReplaced, BeforeJson: null);
-        }
+        var invoiced = await _store.LastInvoicedMonthsAsync([change.AccountId], found.Chain.Living, cancellationToken);
+        return ExtraChargeReplacement.Apply(found.Chain, found.Charge, request.FirstMonth, charge => invoiced.ContainsKey(charge.Code), change.AtUtc);
+    }
 
-        var before = ExtraChargeAudit.Json(old);
-        var invoiced = await LastInvoicedMonthAsync(old, cancellationToken);
-        return new Replaced(ExtraChargeReplacement.Apply(old, invoiced is not null, request.FirstMonth, change.AtUtc), before);
+    private async Task<ChainMember?> FindAsync(Guid accountId, long chargeId, CancellationToken cancellationToken)
+    {
+        var all = await _store.AllOfAccountAsync(accountId, cancellationToken);
+        return all.SingleOrDefault(charge => charge.Id == chargeId && charge.RemovedAtUtc is null) is { } charge
+            ? new ChainMember(charge, ExtraChargeChain.Of(charge, all))
+            : null;
     }
 
     private async Task<ExtraChargeResult> EndLockedAsync(Change change, long chargeId, BillingMonth? lastMonth, CancellationToken cancellationToken)
     {
-        if (await _store.LiveAsync(change.AccountId, chargeId, cancellationToken) is not { } charge)
+        if (await FindAsync(change.AccountId, chargeId, cancellationToken) is not { Charge: var charge, Chain: var chain })
         {
             return new ExtraChargeResult(ExtraChargeOutcome.ChargeNotFound);
         }
@@ -198,20 +206,20 @@ public sealed class ExtraChargeService
             return new ExtraChargeResult(ExtraChargeOutcome.MonthInvoiced, FirstFreeMonth: firstFree);
         }
 
-        if (await _store.LiveReplacementAsync(chargeId, cancellationToken) is { } replacement
-            && (lastMonth is not { } last || last.Start >= replacement.FirstMonth.Start))
+        var endsEarlier = lastMonth is { } earlier && (charge.LastMonth is not { } present || earlier.Start < present.Start);
+        if (!chain.EndsWith(charge) && !endsEarlier)
         {
             return new ExtraChargeResult(ExtraChargeOutcome.AlreadyReplaced);
         }
 
         var before = ExtraChargeAudit.Json(charge);
         charge.LastMonth = lastMonth;
-        return await FinishAsync(change, charge, new AuditedStep(EndedAction, before, ExtraChargeAudit.Json(charge)), cancellationToken);
+        return await FinishAsync(change, charge, [new AuditedStep(EndedAction, before, ExtraChargeAudit.Json(charge))], cancellationToken);
     }
 
     private async Task<ExtraChargeResult> RemoveLockedAsync(Change change, long chargeId, CancellationToken cancellationToken)
     {
-        if (await _store.LiveAsync(change.AccountId, chargeId, cancellationToken) is not { } charge)
+        if (await FindAsync(change.AccountId, chargeId, cancellationToken) is not { Charge: var charge })
         {
             return new ExtraChargeResult(ExtraChargeOutcome.ChargeNotFound);
         }
@@ -222,7 +230,22 @@ public sealed class ExtraChargeService
         }
 
         charge.RemovedAtUtc = change.AtUtc;
-        return await FinishAsync(change, charge, new AuditedStep(RemovedAction, ExtraChargeAudit.Json(charge), AfterJson: null), cancellationToken);
+        var removed = await FinishAsync(change, charge, [new AuditedStep(RemovedAction, ExtraChargeAudit.Json(charge), AfterJson: null)], cancellationToken);
+        return await WithStaysEndedAsync(removed, charge, cancellationToken);
+    }
+
+    private async Task<ExecutionResult<ExtraChargeResult>> StoredRemovalAsync(Change change, long chargeId, CancellationToken cancellationToken)
+    {
+        var stored = Found(await _store.RemovedAtAsync(change.AccountId, chargeId, change.AtUtc, cancellationToken));
+        return stored.Result.Charge is { } removed
+            ? new ExecutionResult<ExtraChargeResult>(successful: true, await WithStaysEndedAsync(stored.Result, removed, cancellationToken))
+            : stored;
+    }
+
+    private async Task<ExtraChargeResult> WithStaysEndedAsync(ExtraChargeResult result, ExtraCharge removed, CancellationToken cancellationToken)
+    {
+        var all = await _store.AllOfAccountAsync(removed.AccountId, cancellationToken);
+        return result with { StaysEnded = ExtraChargeChain.Of(removed, all).EarlierThan(removed) };
     }
 
     private async Task<BillingMonth?> LastInvoicedMonthAsync(ExtraCharge charge, CancellationToken cancellationToken)
@@ -231,9 +254,13 @@ public sealed class ExtraChargeService
         return invoiced.TryGetValue(charge.Code, out var last) ? last : null;
     }
 
-    private async Task<ExtraChargeResult> FinishAsync(Change change, ExtraCharge charge, AuditedStep step, CancellationToken cancellationToken)
+    private async Task<ExtraChargeResult> FinishAsync(Change change, ExtraCharge charge, IReadOnlyList<AuditedStep> steps, CancellationToken cancellationToken)
     {
-        await _audit.WriteAsync(new BillingAuditEntry(change.AccountId, step.Action, change.Actor, change.AtUtc, step.BeforeJson, step.AfterJson), cancellationToken);
+        foreach (var step in steps)
+        {
+            await _audit.WriteAsync(new BillingAuditEntry(change.AccountId, step.Action, change.Actor, change.AtUtc, step.BeforeJson, step.AfterJson), cancellationToken);
+        }
+
         await _invoicing.SaveAsync(cancellationToken);
         await RecalculateDraftsAsync(change.AccountId, cancellationToken);
         return new ExtraChargeResult(ExtraChargeOutcome.Saved, charge);
@@ -261,7 +288,5 @@ public sealed class ExtraChargeService
 
     private sealed record Change(Guid AccountId, Actor Actor, DateTime AtUtc);
 
-    private sealed record Replaced(ExtraChargeOutcome? Refusal, string? BeforeJson);
-
-    private sealed record AuditedStep(string Action, string? BeforeJson, string? AfterJson);
+    private sealed record ChainMember(ExtraCharge Charge, ExtraChargeChain Chain);
 }

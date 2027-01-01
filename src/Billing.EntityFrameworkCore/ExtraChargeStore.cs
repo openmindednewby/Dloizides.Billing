@@ -21,19 +21,16 @@ internal sealed class ExtraChargeStore
             .AsNoTracking()
             .SingleOrDefaultAsync(charge => charge.AccountId == accountId && charge.OperationId == operationId, cancellationToken);
 
-    public Task<ExtraCharge?> LiveAsync(Guid accountId, long chargeId, CancellationToken cancellationToken) =>
+    public Task<List<ExtraCharge>> AllOfAccountAsync(Guid accountId, CancellationToken cancellationToken) =>
         _context.ExtraCharges
-            .SingleOrDefaultAsync(charge => charge.Id == chargeId && charge.AccountId == accountId && charge.RemovedAtUtc == null, cancellationToken);
+            .Where(charge => charge.AccountId == accountId)
+            .OrderBy(charge => charge.Id)
+            .ToListAsync(cancellationToken);
 
     public Task<ExtraCharge?> RemovedAtAsync(Guid accountId, long chargeId, DateTime removedAtUtc, CancellationToken cancellationToken) =>
         _context.ExtraCharges
             .AsNoTracking()
             .SingleOrDefaultAsync(charge => charge.Id == chargeId && charge.AccountId == accountId && charge.RemovedAtUtc == removedAtUtc, cancellationToken);
-
-    public Task<ExtraCharge?> LiveReplacementAsync(long chargeId, CancellationToken cancellationToken) =>
-        _context.ExtraCharges
-            .AsNoTracking()
-            .SingleOrDefaultAsync(charge => charge.ReplacesId == chargeId && charge.RemovedAtUtc == null, cancellationToken);
 
     public Task<List<ExtraCharge>> AllLiveAsync(IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken) =>
         _context.ExtraCharges

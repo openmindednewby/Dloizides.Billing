@@ -10,6 +10,8 @@ internal sealed record CreditPart(CreditNoteOutcome? Refusal, decimal Quantity, 
     public static CreditPart Left(InvoiceLine line, CreditedLine? before) =>
         new(Refusal: null, line.Quantity - (before?.Quantity ?? 0m), -(line.Net + (before?.Net ?? 0m)));
 
+    public static decimal StoredQuantity(decimal quantity) => Math.Round(quantity, QuantityDecimals, MidpointRounding.AwayFromZero);
+
     public static CreditPart Of(CreditLineRequest want, InvoiceLine line, CreditedLine? before)
     {
         var left = Left(line, before);
@@ -57,7 +59,7 @@ internal sealed record CreditPart(CreditNoteOutcome? Refusal, decimal Quantity, 
             return left;
         }
 
-        var share = Math.Round(line.Quantity * amount / line.Net, QuantityDecimals, MidpointRounding.AwayFromZero);
+        var share = StoredQuantity(line.Quantity * amount / line.Net);
         return new CreditPart(Refusal: null, Math.Max(0m, Math.Min(share, left.Quantity - SmallestQuantity)), -amount);
     }
 }

@@ -19,7 +19,7 @@ public sealed class CreditAmountTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task IssueAsync_WithAmountOfAThird_CreditsItToTheCentUntilNothingIsLeft()
     {
-        var line = await ReportLineAsync(300m);
+        var line = await ReportLineAsync(300m, new VatTreatment(VatTreatmentKind.Standard, Rate: 0.19m, Text: null));
         var notes = new List<CreditNote?>();
         var left = new List<decimal>();
         for (var third = 0; third < 3; third++)
@@ -72,7 +72,7 @@ public sealed class CreditAmountTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task IssueAsync_WithAmountAfterQuantity_CountsWhatIsLeftInMoney()
     {
-        var line = await UnitsLineAsync(units: 10);
+        var line = await UnitsLineAsync(units: 10, unitPrice: 2.00m);
         await CreditAsync(new CreditLineRequest(line.Id, Quantity: 4m), line.InvoiceId);
 
         var beyond = await CreditAsync(CreditLineRequest.OfAmount(line.Id, 12.01m), line.InvoiceId);
@@ -86,7 +86,7 @@ public sealed class CreditAmountTests : IClassFixture<PostgresFixture>
     [Fact]
     public async Task IssueAsync_WithQuantityAfterAmount_CreditsExactlyTheRest()
     {
-        var line = await UnitsLineAsync(units: 10);
+        var line = await UnitsLineAsync(units: 10, unitPrice: 2.00m);
         await CreditAsync(CreditLineRequest.OfAmount(line.Id, 5.00m), line.InvoiceId);
 
         var rest = await CreditAsync(new CreditLineRequest(line.Id, Quantity: 7.5m), line.InvoiceId);
@@ -129,17 +129,33 @@ public sealed class CreditAmountTests : IClassFixture<PostgresFixture>
 
     private static decimal Parse(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task<InvoiceLine> ReportLineAsync(decimal amount)
+    private async Task<InvoiceLine> ReportLineAsync(decimal amount, VatTreatment? vat = null)
     {
-        var accountId = await AccountAsync(_postgres);
+        var accountId = await AccountAsync(_postgres, vat: vat);
         await AddedAsync(_postgres, Once(accountId, "Custom report", amount, January));
         var invoice = await InvoiceAsync(_postgres, accountId, January);
         return invoice.Lines.Single(line => line.Code.ExtraChargeId is not null);
     }
 
-    private async Task<InvoiceLine> UnitsLineAsync(int units)
+    private async Task<InvoiceLine> UnitsLineAsync(int units, decimal unitPrice)
     {
-        var invoice = await MoneySeed.IssuedInvoiceAsync(_postgres, units);
+        var accountId = await AccountAsync(_postgres);
+        await using (var context = _postgres.CreateContext())
+        {
+            context.UsageEvents.AddRange(Enumerable.Range(0, units).Select(unit => new UsageEvent
+            {
+                AccountId = accountId,
+                Code = Item,
+                SubjectId = $"unit-{unit}",
+                Actor = Issuer,
+                Channel = "app",
+                OccurredAtUtc = new DateTime(2027, 1, 10, 9, 0, 0, DateTimeKind.Utc),
+                UnitPriceInForce = unitPrice,
+            }));
+            await context.SaveChangesAsync();
+        }
+
+        var invoice = await InvoiceAsync(_postgres, accountId, January);
         return invoice.Lines.Single(line => line.Code == Item);
     }
 

@@ -1,26 +1,52 @@
 namespace Billing.EntityFrameworkCore;
 
-internal static class ExtraChargeReplacement
+internal sealed record ExtraChargeReplacement(ExtraChargeOutcome? Refusal, string? BeforeJson, IReadOnlyList<AuditedStep> OtherSteps)
 {
-    public static ExtraChargeOutcome? Apply(ExtraCharge old, bool isInvoiced, BillingMonth newFirstMonth, DateTime atUtc)
+    public static ExtraChargeReplacement None { get; } = new(Refusal: null, BeforeJson: null, []);
+
+    public static ExtraChargeReplacement Refused(ExtraChargeOutcome outcome) => new(outcome, BeforeJson: null, []);
+
+    public static ExtraChargeReplacement Apply(ExtraChargeChain chain, ExtraCharge replaced, BillingMonth from, Func<ExtraCharge, bool> isInvoiced, DateTime atUtc)
     {
-        if (old.Kind == ChargeKind.OneOff || newFirstMonth.Start <= old.FirstMonth.Start)
+        if (!chain.EndsWith(replaced))
         {
-            if (isInvoiced)
-            {
-                return ExtraChargeOutcome.AlreadyInvoiced;
-            }
-
-            old.RemovedAtUtc = atUtc;
-            return null;
+            return Refused(ExtraChargeOutcome.AlreadyReplaced);
         }
 
-        if (old.LastMonth is { } last && newFirstMonth.Start > last.NextStart)
+        if (replaced is { Kind: ChargeKind.PerPeriod, LastMonth: { } last } && from.Start > last.NextStart)
         {
-            return ExtraChargeOutcome.InvalidMonths;
+            return Refused(ExtraChargeOutcome.InvalidMonths);
         }
 
-        old.LastMonth = BillingMonth.Of(newFirstMonth.Start.AddMonths(-1));
-        return null;
+        var reaching = chain.Living.Where(charge => charge.Id == replaced.Id || Reaches(charge, from)).ToList();
+        if (reaching.Any(charge => GoesAway(charge, from) && isInvoiced(charge)))
+        {
+            return Refused(ExtraChargeOutcome.AlreadyInvoiced);
+        }
+
+        var before = ExtraChargeAudit.Json(replaced);
+        var steps = reaching.ConvertAll(charge => new { charge.Id, Step = Shorten(charge, from, atUtc) });
+        return new ExtraChargeReplacement(Refusal: null, before, steps.Where(taken => taken.Id != replaced.Id).Select(taken => taken.Step).ToList());
+    }
+
+    private static bool GoesAway(ExtraCharge charge, BillingMonth from) =>
+        charge.Kind == ChargeKind.OneOff || charge.FirstMonth.Start >= from.Start;
+
+    private static bool Reaches(ExtraCharge charge, BillingMonth from) =>
+        charge.Kind == ChargeKind.OneOff
+            ? charge.FirstMonth.Start >= from.Start
+            : charge.LastMonth is not { } last || last.Start >= from.Start;
+
+    private static AuditedStep Shorten(ExtraCharge charge, BillingMonth from, DateTime atUtc)
+    {
+        var before = ExtraChargeAudit.Json(charge);
+        if (GoesAway(charge, from))
+        {
+            charge.RemovedAtUtc = atUtc;
+            return new AuditedStep(ExtraChargeService.RemovedAction, before, AfterJson: null);
+        }
+
+        charge.LastMonth = BillingMonth.Of(from.Start.AddMonths(-1));
+        return new AuditedStep(ExtraChargeService.EndedAction, before, ExtraChargeAudit.Json(charge));
     }
 }

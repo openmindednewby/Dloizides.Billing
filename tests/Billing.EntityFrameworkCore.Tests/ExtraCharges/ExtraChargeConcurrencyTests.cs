@@ -79,6 +79,23 @@ public sealed class ExtraChargeConcurrencyTests : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task Add_WhenRepeatedAfterTheMonthIsInvoiced_AnswersWithTheStoredCharge()
+    {
+        var accountId = await AccountAsync(_postgres);
+        var request = Once(accountId, "Custom report", 300m, January);
+        var first = await AddAsync(_postgres, request);
+        await InvoiceAsync(_postgres, accountId, January);
+
+        var repeated = await AddAsync(_postgres, request);
+        var otherAmount = await AddAsync(_postgres, request with { Amount = 301m });
+        var refusedAmount = await AddAsync(_postgres, request with { Amount = 0m });
+        var refusedName = await AddAsync(_postgres, request with { Name = "Custom report\n" });
+
+        Assert.Equal((ExtraChargeOutcome.Saved, first.Charge?.Id), (repeated.Outcome, repeated.Charge?.Id));
+        Assert.Equal((ExtraChargeOutcome.Conflict, ExtraChargeOutcome.Conflict, ExtraChargeOutcome.Conflict), (otherAmount.Outcome, refusedAmount.Outcome, refusedName.Outcome));
+    }
+
+    [Fact]
     public async Task Add_DuringIssue_IsChargedOrRefused()
     {
         for (var round = 0; round < Rounds; round++)

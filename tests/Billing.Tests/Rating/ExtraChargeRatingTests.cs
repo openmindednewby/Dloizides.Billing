@@ -160,5 +160,16 @@ public sealed class ExtraChargeRatingTests
         Assert.Equal(ChargeCode.Fee, Assert.Single(period.Lines).Code);
     }
 
+    [Fact]
+    public void Rate_WithChargeOfAnotherAccount_LeavesItOut()
+    {
+        var input = Fee(January1).Once(7, "Custom report", 300m, January).For(2027, 1);
+        var otherAccount = Guid.Parse("11111111-2222-4333-8444-555555555555");
+
+        var period = Rate(input with { AccountId = otherAccount });
+
+        Assert.DoesNotContain(period.Lines, line => line.Code == ChargeCode.Once(7));
+    }
+
     private static RatingScenario Fee(DateOnly activation) => ActivatedOn(activation).Price(ChargeCode.Fee, 2000m, activation);
 }

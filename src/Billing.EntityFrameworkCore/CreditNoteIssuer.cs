@@ -106,6 +106,12 @@ public sealed class CreditNoteIssuer
         return new CreditNoteTotals(planned.Net, vat, planned.Net + vat);
     }
 
+    private static List<StoredCredit> AsStored(IEnumerable<CreditNoteLine> lines) =>
+        lines
+            .OrderBy(line => line.InvoiceLineId)
+            .Select(line => new StoredCredit(line.InvoiceLineId, CreditPart.StoredQuantity(line.Quantity), line.Net))
+            .ToList();
+
     private static string AfterJson(CreditNote note) =>
         JsonSerializer.Serialize(new IssuedCreditNote(note.Number, note.InvoiceId, note.IssueDate, note.Reason, note.Net, note.VatAmount, note.Gross));
 
@@ -118,8 +124,17 @@ public sealed class CreditNoteIssuer
 
         var replays = note.AccountId == accountId
             && note.InvoiceId == write.Request.InvoiceId
-            && string.Equals(note.Reason, write.Request.Reason, StringComparison.Ordinal);
+            && string.Equals(note.Reason, write.Request.Reason, StringComparison.Ordinal)
+            && await CreditsTheSameAsync(note, write.Request.Lines, cancellationToken);
         return new ExecutionResult<CreditNoteResult>(successful: true, result: replays ? new CreditNoteResult(CreditNoteOutcome.Issued, note) : new CreditNoteResult(CreditNoteOutcome.Conflict));
+    }
+
+    private async Task<bool> CreditsTheSameAsync(CreditNote note, IReadOnlyList<CreditLineRequest>? requested, CancellationToken cancellationToken)
+    {
+        var invoice = await _store.InvoiceWithLinesAsync(note.InvoiceId, cancellationToken);
+        var creditedBefore = await _store.CreditedLinesAsync(note.InvoiceId, cancellationToken, note.Id);
+        var plan = Plan(invoice, creditedBefore, requested);
+        return plan.Refusal is null && AsStored(plan.Lines).SequenceEqual(AsStored(note.Lines));
     }
 
     private async Task<CreditNoteResult> IssueLockedAsync(CreditWrite write, CancellationToken cancellationToken)
@@ -162,6 +177,8 @@ public sealed class CreditNoteIssuer
     }
 
     private sealed record IssuedCreditNote(string Number, long InvoiceId, DateOnly IssueDate, string Reason, decimal Net, decimal VatAmount, decimal Gross);
+
+    private sealed record StoredCredit(long InvoiceLineId, decimal Quantity, decimal Net);
 
     private sealed record CreditWrite(CreditNoteRequest Request, DateOnly IssueDate, Actor Issuer, Guid OperationId);
 

@@ -4,7 +4,7 @@ internal static class ExtraChargeLines
 {
     public static IEnumerable<RatedLine> For(RatingInput input, IReadOnlyList<BillingMonth> months, SettingBook settings) =>
         months.SelectMany(month => input.ExtraCharges
-            .Where(charge => charge.RemovedAtUtc is null && IsDue(charge, month, BillingMonth.Of(input.ActivationDate)))
+            .Where(charge => charge.AccountId == input.AccountId && charge.RemovedAtUtc is null && IsDue(charge, month, BillingMonth.Of(input.ActivationDate)))
             .Select(charge => Line(charge, month, input.ActivationDate, settings.ModeFor(month))));
 
     private static bool IsDue(ExtraCharge charge, BillingMonth month, BillingMonth activationMonth)

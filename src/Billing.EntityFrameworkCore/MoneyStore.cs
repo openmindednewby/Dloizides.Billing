@@ -32,9 +32,9 @@ internal sealed class MoneyStore
             .Include(invoice => invoice.Lines.OrderBy(line => line.Position))
             .SingleAsync(invoice => invoice.Id == invoiceId, cancellationToken);
 
-    public Task<Dictionary<long, CreditedLine>> CreditedLinesAsync(long invoiceId, CancellationToken cancellationToken) =>
+    public Task<Dictionary<long, CreditedLine>> CreditedLinesAsync(long invoiceId, CancellationToken cancellationToken, long beforeNoteId = long.MaxValue) =>
         _context.CreditNotes
-            .Where(note => note.InvoiceId == invoiceId)
+            .Where(note => note.InvoiceId == invoiceId && note.Id < beforeNoteId)
             .SelectMany(note => note.Lines)
             .GroupBy(line => line.InvoiceLineId)
             .Select(group => new CreditedLine { InvoiceLineId = group.Key, Quantity = group.Sum(line => line.Quantity), Net = group.Sum(line => line.Net) })
