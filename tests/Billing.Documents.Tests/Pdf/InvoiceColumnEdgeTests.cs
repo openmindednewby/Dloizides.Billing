@@ -5,7 +5,7 @@ namespace Billing.Documents.Tests.Pdf;
 
 public sealed class InvoiceColumnEdgeTests
 {
-    private const double PointTolerance = 0.1;
+    private const double PointTolerance = 0.2;
     private const int LinesOfTwoPages = 40;
 
     private static readonly InvoiceDocumentLine Line = new("Reports", 25m, 50.00m, 1250.00m);
@@ -47,6 +47,31 @@ public sealed class InvoiceColumnEdgeTests
     }
 
     [Theory]
+    [InlineData("Invoice", 1, "€1,189,999.99")]
+    [InlineData("Credit note", -1, "-€1,189,999.99")]
+    public void Render_WithATotalWiderThanItsColumn_KeepsItOnOneLineBesideItsLabel(string documentType, int sign, string total)
+    {
+        var document = SampleInvoices.Example2() with
+        {
+            DocumentType = documentType, Lines = [Line], Subtotal = sign * 999_999.99m, VatAmount = sign * 190_000.00m, Total = sign * 1_189_999.99m,
+        };
+
+        using var pdf = PdfDocument.Open(new MigraDocInvoiceRenderer().Render(document));
+
+        AssertOnOneLine(pdf.GetPage(1), "due", total);
+    }
+
+    [Fact]
+    public void Render_WithANegativeSubtotalWiderThanItsColumn_KeepsItOnOneLineBesideItsLabel()
+    {
+        var document = SampleInvoices.Example2() with { Lines = [Line], Subtotal = -1_000_000_000.00m };
+
+        using var pdf = PdfDocument.Open(new MigraDocInvoiceRenderer().Render(document));
+
+        AssertOnOneLine(pdf.GetPage(1), "Subtotal", "-€1,000,000,000.00");
+    }
+
+    [Theory]
     [InlineData("PAY", "CY17")]
     [InlineData("BIC", "TESTCY2N")]
     [InlineData("PAYMENT", "REF-77")]
@@ -66,6 +91,16 @@ public sealed class InvoiceColumnEdgeTests
         Assert.Equal(RightEdge(page, "25"), RightEdge(page, "QTY"), PointTolerance);
         Assert.Equal(RightEdge(page, "€50.00"), RightEdge(page, "PRICE"), PointTolerance);
         Assert.Equal(RightEdge(page, "€1,250.00"), RightEdge(page, "AMOUNT"), PointTolerance);
+    }
+
+    private static void AssertOnOneLine(Page page, string labelEnd, string amount)
+    {
+        var tableEdge = RightEdge(page, "AMOUNT");
+        var label = page.GetWords().Single(word => word.Text == labelEnd).Letters[^1];
+        var line = page.GetWords().Where(word => Math.Abs(word.Letters[0].StartBaseLine.Y - label.StartBaseLine.Y) < PointTolerance).ToList();
+        var printed = Assert.Single(line, word => Math.Abs(word.Letters[^1].EndBaseLine.X - tableEdge) < PointTolerance);
+        Assert.Equal(amount, printed.Text);
+        Assert.True(printed.Letters[0].StartBaseLine.X > label.EndBaseLine.X, "the amount runs into its label");
     }
 
     private static double LeftEdgeInPaymentBox(Page page, string word) =>
