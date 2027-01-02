@@ -15,6 +15,7 @@ internal static class InvoiceBody
     private const double UnitPriceMm = 30;
     private const double AmountMm = 32;
     private const double TotalFontSize = 12;
+    private const double AmountReachMm = 25;
 
     public static IReadOnlyList<DocumentObject> Build(InvoiceDocument invoice) =>
     [
@@ -129,6 +130,7 @@ internal static class InvoiceBody
         row.BottomPadding = Unit.FromMillimeter(1.5);
         row.Cells[0].AddParagraph(label);
         row.Cells[1].Format.Alignment = ParagraphAlignment.Right;
+        row.Cells[1].Format.LeftIndent = -Unit.FromMillimeter(AmountReachMm);
         row.Cells[1].AddParagraph(amount);
         return row;
     }
