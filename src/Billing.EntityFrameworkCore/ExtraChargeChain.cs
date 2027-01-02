@@ -23,7 +23,7 @@ internal sealed class ExtraChargeChain
     public bool EndsWith(ExtraCharge charge) => Living.Count > 0 && Living[^1].Id == charge.Id;
 
     public ExtraCharge? EarlierThan(ExtraCharge removed) =>
-        Living.Count > 0 && Living[^1].FirstMonth.Start < removed.FirstMonth.Start ? Living[^1] : null;
+        Living.LastOrDefault(charge => charge.FirstMonth.Start < removed.FirstMonth.Start);
 
     private static long RootIdOf(ExtraCharge charge, Dictionary<long, ExtraCharge> byId)
     {

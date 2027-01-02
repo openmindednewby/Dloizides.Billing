@@ -77,6 +77,21 @@ public sealed class ExtraChargeChainTests : IClassFixture<PostgresFixture>
         Assert.Null(alone.StaysEnded);
     }
 
+    [Fact]
+    public async Task Remove_WithAChargeInTheMiddleOfAChain_NamesTheEarlierChargeThatStaysEnded()
+    {
+        var accountId = await AccountAsync(_postgres);
+        var first = await AddedAsync(_postgres, Monthly(accountId, "First", 10m, January));
+        var second = await AddedAsync(_postgres, Monthly(accountId, "Second", 20m, February) with { ReplacesId = first.Id });
+        await AddedAsync(_postgres, Monthly(accountId, "Third", 30m, March) with { ReplacesId = second.Id });
+
+        var removed = await RemoveAsync(_postgres, second);
+        var reopened = await EndAsync(_postgres, first, lastMonth: null);
+
+        Assert.Equal((first.Id, January), (removed.StaysEnded?.Id, removed.StaysEnded?.LastMonth));
+        Assert.Equal(ExtraChargeOutcome.AlreadyReplaced, reopened.Outcome);
+    }
+
     private static IEnumerable<string?> NamesOn(IssuedInvoice invoice) =>
         invoice.Lines.Where(line => line.Code.ExtraChargeId is not null).Select(line => line.Name);
 }

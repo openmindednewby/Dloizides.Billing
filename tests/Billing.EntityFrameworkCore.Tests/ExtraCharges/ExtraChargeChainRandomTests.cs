@@ -39,11 +39,12 @@ public sealed class ExtraChargeChainRandomTests : IClassFixture<PostgresFixture>
         var created = new List<ExtraCharge> { await AddedAsync(_postgres, Monthly(accountId, "charge-0", 10m, January)) };
         var invoiced = new List<string>();
         var invoicedMonths = 0;
+        var billedIds = new Dictionary<int, List<long>>();
 
         for (var step = 0; step < Steps; step++)
         {
             var target = created[random.Next(created.Count)];
-            switch (random.Next(OneInFive))
+            switch (step == Steps / 2 && invoicedMonths == 0 ? 0 : random.Next(OneInFive))
             {
                 case 0 when invoicedMonths < ClosedMonths:
                     var due = Covered(await StoredAsync(_postgres, accountId), invoicedMonths + 1);
@@ -51,6 +52,7 @@ public sealed class ExtraChargeChainRandomTests : IClassFixture<PostgresFixture>
                     _history.Add($"invoice {invoicedMonths}");
                     Assert.Equal(due, invoice.Lines.Where(line => line.Code.ExtraChargeId is not null).Select(line => line.Code.ExtraChargeId ?? 0));
                     invoiced.Add(await InvoicedTextAsync(invoice.Id));
+                    billedIds[invoicedMonths] = due;
                     break;
                 case 1:
                     BillingMonth? end = random.Next(OneInFive) == 0 ? null : MonthOf(random.Next(1, PlannedMonths + 1));
@@ -67,9 +69,11 @@ public sealed class ExtraChargeChainRandomTests : IClassFixture<PostgresFixture>
             var stored = await StoredAsync(_postgres, accountId);
             var doubled = Enumerable.Range(1, PlannedMonths + 1).Where(month => Covered(stored, month).Count > 1).ToList();
             Assert.True(doubled.Count == 0, $"seed {seed}: months {string.Join(',', doubled)} are charged twice after: {string.Join("; ", _history)}");
+            Assert.All(billedIds, billed => Assert.Equal(billed.Value, Covered(stored, billed.Key)));
         }
 
         Assert.True(created.Count > 1, $"seed {seed}: no replacement was saved in: {string.Join("; ", _history)}");
+        Assert.NotEmpty(invoiced);
         Assert.Equal(invoiced, await InvoicedTextsAsync(accountId));
     }
 
