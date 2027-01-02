@@ -31,10 +31,13 @@ Next release: one reminder that cannot be sent no longer stops `DunningService.R
 - `CreditLineRequest.OfAmount` credits a net amount in cents instead of a quantity. Such a note line keeps a rounded share as `Quantity`, so print its `Net`, not quantity times unit amount. `InvoiceBalanceReader.LineCreditsAsync` reads what was credited and what is left of each line.
 - Older versions cannot read a draft or invoice that holds an extra charge.
 
-0.6.1: corrections. No signature changed.
+0.6.1: corrections. No signature changed; `PdfDrawing` is new.
 
+- **Wrong fonts in an invoice PDF, in 0.6.0 and before.** When two documents were drawn at the same moment in one process, a word could get the font size and weight of the other drawing. Cause: MigraDoc 6.2.4 keeps the last used font in shared static fields. In a test with two draws at a time, 19 of 400 documents of 0.6.0 differed from the same document drawn alone. Now one process draws one document at a time.
+- A draw waits at most 10 seconds for its turn, then throws `TimeoutException`. One invoice takes about 10 ms, the first one of a process about 0.4 s (measured on a developer PC).
+- Other code of the same process that uses MigraDoc or PDFsharp must draw inside `PdfDrawing.Run`. To stop waiting when a request is cancelled, call `PdfDrawing.Run(() => renderer.Render(invoice), cancellationToken)`. Only draw inside it: no database or network call.
 - `ExtraChargeResult.StaysEnded` names the earlier charge also when the removed charge was in the middle of the chain. That charge can be reopened only when nothing later in the chain is living.
-- Invoice PDF: the headings of the number columns end above their numbers, the totals end at the edge of the table, and the labels in the payment box start where their values start. The same invoice gives other bytes than with 0.6.0, so compare a stored PDF only with its own checksum.
+- Invoice PDF: the headings of the number columns end above their numbers, the totals end at the edge of the table, a wide negative total keeps its minus sign on the same line, and the labels in the payment box start where their values start. The same invoice gives other bytes than with 0.6.0, so compare a stored PDF only with its own checksum.
 
 ## Tests
 
