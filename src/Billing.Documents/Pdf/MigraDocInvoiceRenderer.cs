@@ -16,6 +16,11 @@ public sealed class MigraDocInvoiceRenderer : IInvoiceRenderer
     public byte[] Render(InvoiceDocument invoice)
     {
         ArgumentNullException.ThrowIfNull(invoice);
+        return PdfDrawing.Run(() => Draw(invoice));
+    }
+
+    private static byte[] Draw(InvoiceDocument invoice)
+    {
         var renderer = new PdfDocumentRenderer() { Document = Build(invoice), PdfDocument = new PdfDocument() };
         renderer.RenderDocument();
         return Save(renderer.PdfDocument, invoice);
