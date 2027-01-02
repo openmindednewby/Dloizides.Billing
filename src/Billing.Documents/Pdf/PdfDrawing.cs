@@ -12,7 +12,7 @@ public static class PdfDrawing
     /// <summary>Waits at most 10 seconds for its turn, then draws; a draw may start another one inside itself.</summary>
     public static T Run<T>(Func<T> draw, CancellationToken cancellationToken = default) => Run(draw, UsualLongestWait, cancellationToken);
 
-    /// <summary>Waits for its turn, then draws; throws <see cref="TimeoutException"/> after the longest wait.</summary>
+    /// <summary>Waits for its turn, then draws; throws <see cref="TimeoutException"/> after the longest wait, never with <see cref="Timeout.InfiniteTimeSpan"/>.</summary>
     public static T Run<T>(Func<T> draw, TimeSpan longestWait, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(draw);
@@ -34,7 +34,7 @@ public static class PdfDrawing
         while (!OneAtATime.TryEnter(CancellationCheck))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Stopwatch.GetElapsedTime(start) >= longestWait)
+            if (longestWait != Timeout.InfiniteTimeSpan && Stopwatch.GetElapsedTime(start) >= longestWait)
             {
                 throw new TimeoutException($"Another PDF was still being drawn after {longestWait.TotalSeconds:0.#} seconds.");
             }
