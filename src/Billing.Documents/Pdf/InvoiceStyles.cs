@@ -38,7 +38,12 @@ internal static class InvoiceStyles
         issuer.Font.Bold = true;
     }
 
-    public static void AddLabel(Cell cell, string text) => cell.AddParagraph(text.ToUpperInvariant()).Style = Label;
+    public static Paragraph AddLabel(Cell cell, string text)
+    {
+        var label = cell.AddParagraph(text.ToUpperInvariant());
+        label.Style = Label;
+        return label;
+    }
 
     public static void AddBold(Cell cell, string text) => cell.AddParagraph().AddFormattedText(text, TextFormat.Bold);
 

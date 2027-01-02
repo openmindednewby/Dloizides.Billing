@@ -40,7 +40,7 @@ internal static class InvoiceFooter
 
     private static void AddBankValue(Cell cell, string label, string value)
     {
-        InvoiceStyles.AddLabel(cell, label);
+        InvoiceStyles.AddLabel(cell, label).Format.LeftIndent = Unit.FromMillimeter(BoxPaddingMm);
         InvoiceStyles.AddBold(cell, value);
         cell.Add(InvoicePage.Spacer(1.5));
     }

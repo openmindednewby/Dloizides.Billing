@@ -9,6 +9,7 @@ internal static class InvoicePage
     public const double RightColumnMm = 72;
     public const double TotalsMm = 87;
     public const double ValueTabMm = 28;
+    public const double CellSideMm = 1.2;
 
     private const double SideMarginMm = 16;
     private const double TopMarginMm = 15;

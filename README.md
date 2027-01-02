@@ -31,6 +31,11 @@ Next release: one reminder that cannot be sent no longer stops `DunningService.R
 - `CreditLineRequest.OfAmount` credits a net amount in cents instead of a quantity. Such a note line keeps a rounded share as `Quantity`, so print its `Net`, not quantity times unit amount. `InvoiceBalanceReader.LineCreditsAsync` reads what was credited and what is left of each line.
 - Older versions cannot read a draft or invoice that holds an extra charge.
 
+0.6.1: corrections. No signature changed.
+
+- `ExtraChargeResult.StaysEnded` names the earlier charge also when the removed charge was in the middle of the chain. That charge can be reopened only when nothing later in the chain is living.
+- Invoice PDF: the headings of the number columns end above their numbers, the totals end at the edge of the table, and the labels in the payment box start where their values start. The same invoice gives other bytes than with 0.6.0, so compare a stored PDF only with its own checksum.
+
 ## Tests
 
 ```bash

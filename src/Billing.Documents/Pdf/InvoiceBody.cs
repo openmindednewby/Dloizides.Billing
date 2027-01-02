@@ -78,7 +78,8 @@ internal static class InvoiceBody
         string[] titles = ["Item", "Qty", "Unit price", "Amount"];
         for (var column = 0; column < titles.Length; column++)
         {
-            InvoiceStyles.AddLabel(header.Cells[column], titles[column]);
+            var title = InvoiceStyles.AddLabel(header.Cells[column], titles[column]);
+            title.Format.Alignment = column == 0 ? ParagraphAlignment.Left : ParagraphAlignment.Right;
         }
 
         foreach (var line in invoice.Lines)
@@ -109,7 +110,7 @@ internal static class InvoiceBody
     private static Table Totals(InvoiceDocument invoice)
     {
         var table = InvoicePage.NewTable(InvoicePage.TotalsMm - AmountMm, AmountMm);
-        table.Rows.LeftIndent = Unit.FromMillimeter(InvoicePage.ContentWidthMm - InvoicePage.TotalsMm);
+        table.Rows.LeftIndent = Unit.FromMillimeter(InvoicePage.ContentWidthMm - InvoicePage.TotalsMm - InvoicePage.CellSideMm);
         AddTotal(table, "Subtotal", InvoiceText.Money(invoice.Subtotal, invoice.Currency));
         AddTotal(table, InvoiceText.VatLabel(invoice), InvoiceText.Money(invoice.VatAmount, invoice.Currency));
         var total = AddTotal(table, "Total due", InvoiceText.Money(invoice.Total, invoice.Currency));
@@ -136,6 +137,7 @@ internal static class InvoiceBody
     {
         var note = new Paragraph { Style = InvoiceStyles.Muted };
         note.Format.Alignment = ParagraphAlignment.Right;
+        note.Format.RightIndent = Unit.FromMillimeter(2 * InvoicePage.CellSideMm);
         note.Format.SpaceBefore = Unit.FromMillimeter(1);
         note.AddText(InvoiceText.CurrencyNote(currency));
         return note;
