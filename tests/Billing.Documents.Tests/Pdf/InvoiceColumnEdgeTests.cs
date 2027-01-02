@@ -5,7 +5,7 @@ namespace Billing.Documents.Tests.Pdf;
 
 public sealed class InvoiceColumnEdgeTests
 {
-    private const double PointTolerance = 0.2;
+    private const double GlyphWidthRoundingPoints = 0.2;
     private const int LinesOfTwoPages = 40;
 
     private static readonly InvoiceDocumentLine Line = new("Reports", 25m, 50.00m, 1250.00m);
@@ -41,9 +41,9 @@ public sealed class InvoiceColumnEdgeTests
 
         var page = pdf.GetPage(1);
         var tableEdge = RightEdge(page, "€1,250.00");
-        Assert.Equal(tableEdge, RightEdge(page, "€237.50"), PointTolerance);
-        Assert.Equal(tableEdge, RightEdge(page, "€1,487.50"), PointTolerance);
-        Assert.Equal(tableEdge, RightEdge(page, "(EUR)"), PointTolerance);
+        Assert.Equal(tableEdge, RightEdge(page, "€237.50"), GlyphWidthRoundingPoints);
+        Assert.Equal(tableEdge, RightEdge(page, "€1,487.50"), GlyphWidthRoundingPoints);
+        Assert.Equal(tableEdge, RightEdge(page, "(EUR)"), GlyphWidthRoundingPoints);
     }
 
     [Theory]
@@ -83,22 +83,22 @@ public sealed class InvoiceColumnEdgeTests
         using var pdf = PdfDocument.Open(new MigraDocInvoiceRenderer().Render(document));
 
         var page = pdf.GetPage(1);
-        Assert.Equal(LeftEdgeInPaymentBox(page, value), LeftEdgeInPaymentBox(page, label), PointTolerance);
+        Assert.Equal(LeftEdgeInPaymentBox(page, value), LeftEdgeInPaymentBox(page, label), GlyphWidthRoundingPoints);
     }
 
     private static void AssertHeadingsEndAboveNumbers(Page page)
     {
-        Assert.Equal(RightEdge(page, "25"), RightEdge(page, "QTY"), PointTolerance);
-        Assert.Equal(RightEdge(page, "€50.00"), RightEdge(page, "PRICE"), PointTolerance);
-        Assert.Equal(RightEdge(page, "€1,250.00"), RightEdge(page, "AMOUNT"), PointTolerance);
+        Assert.Equal(RightEdge(page, "25"), RightEdge(page, "QTY"), GlyphWidthRoundingPoints);
+        Assert.Equal(RightEdge(page, "€50.00"), RightEdge(page, "PRICE"), GlyphWidthRoundingPoints);
+        Assert.Equal(RightEdge(page, "€1,250.00"), RightEdge(page, "AMOUNT"), GlyphWidthRoundingPoints);
     }
 
     private static void AssertOnOneLine(Page page, string labelEnd, string amount)
     {
         var tableEdge = RightEdge(page, "AMOUNT");
         var label = page.GetWords().Single(word => word.Text == labelEnd).Letters[^1];
-        var line = page.GetWords().Where(word => Math.Abs(word.Letters[0].StartBaseLine.Y - label.StartBaseLine.Y) < PointTolerance).ToList();
-        var printed = Assert.Single(line, word => Math.Abs(word.Letters[^1].EndBaseLine.X - tableEdge) < PointTolerance);
+        var line = page.GetWords().Where(word => Math.Abs(word.Letters[0].StartBaseLine.Y - label.StartBaseLine.Y) < GlyphWidthRoundingPoints).ToList();
+        var printed = Assert.Single(line, word => Math.Abs(word.Letters[^1].EndBaseLine.X - tableEdge) < GlyphWidthRoundingPoints);
         Assert.Equal(amount, printed.Text);
         Assert.True(printed.Letters[0].StartBaseLine.X > label.EndBaseLine.X, "the amount runs into its label");
     }

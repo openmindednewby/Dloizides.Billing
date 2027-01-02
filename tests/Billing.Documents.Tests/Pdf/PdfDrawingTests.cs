@@ -3,6 +3,7 @@ namespace Billing.Documents.Tests.Pdf;
 public sealed class PdfDrawingTests
 {
     private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan SeveralChecks = TimeSpan.FromSeconds(1);
 
     [Fact]
     public async Task Run_WhenTheCallerCancelsWhileWaiting_StopsWaiting()
@@ -23,6 +24,21 @@ public sealed class PdfDrawingTests
         var waiting = Task.Run(() => PdfDrawing.Run(() => 1, ShortWait));
 
         await Assert.ThrowsAsync<TimeoutException>(() => waiting);
+    }
+
+    [Fact]
+    public async Task Run_WithAnInfiniteWait_WaitsUntilTheOtherDrawEnds()
+    {
+        var other = new RunningDraw();
+        var waiting = Task.Run(() => PdfDrawing.Run(() => 7, Timeout.InfiniteTimeSpan));
+        await Task.WhenAny(waiting, Task.Delay(SeveralChecks));
+        var gaveUpEarly = waiting.IsCompleted;
+        other.Dispose();
+
+        var drawn = await waiting;
+
+        Assert.False(gaveUpEarly);
+        Assert.Equal(7, drawn);
     }
 
     [Fact]
